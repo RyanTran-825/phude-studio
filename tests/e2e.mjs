@@ -23,7 +23,8 @@ await app.evaluate(({ dialog }, voice) => {
   dialog.showMessageBoxSync = () => 1;
   const mp3 = process.getBuiltinModule('fs').readFileSync(voice);
   globalThis.fetch = async (url, init) => {
-    if (String(url).includes('translate_tts')) return new Response(mp3);
+    if (String(url).includes('translate_tts')) { await new Promise((r) => setTimeout(r, 400)); return new Response(mp3); }
+    await new Promise((r) => setTimeout(r, 1500));
     const q = init.body.get('q');
     return Response.json([q.split('\n').map((l, i, a) => ['Dịch: ' + l + (i < a.length - 1 ? '\n' : ''), l])]);
   };
@@ -32,7 +33,7 @@ await app.evaluate(({ dialog }, voice) => {
 await step('mở video', async () => { await open(path.join(D, 'phim.mp4')); await page.getByRole('button', { name: 'Mở video' }).first().click(); await page.waitForFunction(() => document.querySelector('video')?.readyState >= 2); });
 await step('mở phụ đề gốc', async () => { await open(path.join(D, 'goc_lech.srt')); await page.getByRole('button', { name: 'Phụ đề gốc', exact: true }).click(); await gotToast('Đã nạp 12 câu'); });
 await step('tự căn lệch 3,2 giây', async () => { await tab('Căn giờ'); await page.getByRole('button', { name: 'Tìm độ lệch' }).click(); const t = await page.locator('.result').innerText(); await shot('timing'); if (!/-3\.[12]\d/.test(t)) throw new Error(t); await page.getByRole('button', { name: 'Áp dụng' }).click(); return t.replace(/\n+/g, ' | '); });
-await step('dịch', async () => { await tab('Dịch'); await page.getByRole('button', { name: 'Dịch 12 câu' }).click(); await gotToast('Đã dịch 12 câu'); await shot('translate'); return page.locator('.list-head .muted').innerText(); });
+await step('dịch', async () => { await tab('Dịch'); await page.getByRole('button', { name: 'Dịch 12 câu' }).click(); await page.locator('.jobcard.run').waitFor(); await page.locator('.jobstrip').waitFor(); await shot('dang-dich'); await gotToast('Đã dịch đủ 12 câu'); await page.locator('.jobcard.ok').waitFor(); await shot('translate'); return page.locator('.list-head .muted').innerText(); });
 await step('ngắt câu và hoàn tác', async () => {
   const n = () => page.locator('.list-head .muted').innerText();
   const before = await n();
@@ -54,7 +55,7 @@ await step('kéo phụ đề trên video', async () => {
   await page.mouse.move(b.x + b.width / 2, y); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2 + 60, y - 40, { steps: 4 }); await page.mouse.up();
   const t = await page.locator('.slider', { hasText: 'Dọc' }).locator('output').innerText(); if (t === '94%') throw new Error('không đổi vị trí'); await page.keyboard.press('Control+z'); return t;
 });
-await step('giọng đọc', async () => { await tab('Thuyết minh'); await page.locator('.side select').first().selectOption('google:vi'); await page.getByRole('button', { name: /Tạo giọng đọc/ }).click(); await gotToast('Đã tạo xong giọng đọc'); await shot('dub'); });
+await step('giọng đọc', async () => { await tab('Thuyết minh'); await page.locator('.side select').first().selectOption('google:vi'); await page.getByRole('button', { name: /Tạo giọng đọc/ }).click(); await page.waitForTimeout(900); await page.locator('.jobcard.run').waitFor(); await shot('dang-doc'); await gotToast('Đã đọc xong'); await shot('dub'); });
 await step('phát thử', async () => {
   await page.locator('.row.dst').first().click(); await page.locator('.transport .play').click(); await page.waitForTimeout(1200);
   const r = await page.evaluate(() => ({ t: document.querySelector('video').currentTime, vol: document.querySelector('video').volume })); await page.locator('.transport .play').click();

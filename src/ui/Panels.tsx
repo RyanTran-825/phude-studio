@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { clock, edit, endGesture, familyOf, get, guard, openTranslation, patchCue, removeCue, set, setDub, setFit, setStyle, task, toast, useApp } from './store';
-import { DstCue, DubClip, newId, TextStyle, Track, defaultText } from '../core/types';
-import { fitToSource, mergeNext, splitDst, sourceRange } from '../core/fit';
+import { clock, edit, endGesture, familyOf, finish, get, guard, openTranslation, patchCue, removeCue, set, setBusy, setDub, setStyle, task, toast, useApp } from './store';
+import { DstCue, DubClip, FitOptions, newId, TextStyle, Track, defaultText } from '../core/types';
+import { fitToSource, isDialogue, mergeNext, sentences, splitDst, sourceRange } from '../core/fit';
 import { cps, fixOverlaps, linear, shift, twoPoint } from '../core/timing';
 import { guessSync, SyncGuess } from '../core/sync';
 import { clipKey, dubUnits } from '../core/dub';
@@ -9,6 +9,7 @@ import { formatTime, toSrt } from '../core/srt';
 import { call, on } from './native';
 import { Check, Color, Group, Icon, Seg, Slider, TimeInput } from './bits';
 import { useSlots } from './Player';
+import { JobCard } from './Jobs';
 
 /* ---------------- Câu ---------------- */
 function SplitBar({ parts, range }: { parts: DstCue[]; range: [number, number] }) {
@@ -181,6 +182,9 @@ export function TimingPanel() {
 }
 
 /* ---------------- Dịch ---------------- */
+/** Đổi quy tắc ngắt thì áp dụng ngay cho bản dịch đang có. */
+const refit = (p: Partial<FitOptions>) => { const s = get(), fit = { ...s.fit, ...p }; edit({ fit, dst: s.src.length ? fitToSource(s.src, s.dst, fit) : s.dst }, 'fit'); };
+
 export const LANGS: [string, string, string][] = [['vi', 'Tiếng Việt', 'vie'], ['en', 'Tiếng Anh', 'eng'], ['zh-CN', 'Tiếng Trung', 'chi'], ['ja', 'Tiếng Nhật', 'jpn'], ['ko', 'Tiếng Hàn', 'kor'], ['th', 'Tiếng Thái', 'tha'], ['fr', 'Tiếng Pháp', 'fre'], ['de', 'Tiếng Đức', 'ger'], ['es', 'Tiếng Tây Ban Nha', 'spa'], ['ru', 'Tiếng Nga', 'rus'], ['id', 'Tiếng Indonesia', 'ind']];
 const pref = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* bỏ qua */ } };
@@ -195,28 +199,48 @@ export function TranslatePanel() {
   const missing = useMemo(() => { const has = new Set(dst.filter((d) => d.text.trim()).flatMap((d) => d.srcIds)); return src.filter((c) => !has.has(c.id)); }, [src, dst]);
 
   const run = async (targets: typeof src) => {
-    let done = 0;
-    const ids = new Set(targets.map((c) => c.id));
-    const fresh = new Map<string, DstCue>();
+    const want = new Set(targets.map((c) => c.id));
+    // Dịch theo câu trọn vẹn chứ không theo dòng phụ đề, để bản dịch không gãy giữa câu
+    const units = sentences(get().src).filter((u) => u.some((c) => want.has(c.id)));
+    const jobs = units.flatMap((u, i) => {
+      const flat = u.map((c) => c.text.replace(/\s+/g, ' ').trim()).join(' ');
+      return u.length === 1 && isDialogue(u[0].text) ? u[0].text.split('\n').map((text) => ({ i, text })) : [{ i, text: flat }];
+    });
+    const parts = units.map(() => [] as string[]), left = units.map(() => 0);
+    jobs.forEach((j) => left[j.i]++);
+    const total = units.reduce((n, u) => n + u.length, 0);
+    const ready: DstCue[] = [];
+    let covered = new Set<string>(), empty = 0;
     const old = get().dst;
     const flush = () => {
       const s = get();
-      const base = old.filter((d) => !d.srcIds.some((x) => fresh.has(x)));
-      const added = fitToSource(s.src, [...fresh.values()], s.fit);
-      edit({ dst: [...base, ...added], style: { ...s.style, show: s.style.show === 'src' ? 'dst' : s.style.show } }, 'translate');
+      const base = old.filter((d) => !d.srcIds.some((x) => covered.has(x)));
+      edit({ dst: [...base, ...fitToSource(s.src, ready, s.fit)], style: { ...s.style, show: s.style.show === 'src' ? 'dst' : s.style.show } }, 'translate');
     };
     const off = on('translated', (at: number, t: string[]) => {
-      t.forEach((text, i) => { const c = targets[at + i]; if (c && text) fresh.set(c.id, { id: newId(), start: c.start, end: c.end, text, srcIds: [c.id] }); });
-      done = at + t.length;
+      t.forEach((text, k) => {
+        const j = jobs[at + k];
+        if (!j) return;
+        if (text) parts[j.i].push(text);
+        if (--left[j.i]) return;
+        const u = units[j.i];
+        if (!parts[j.i].length) { empty += u.length; return; }
+        ready.push({ id: newId(), start: u[0].start, end: u[u.length - 1].end, text: parts[j.i].join('\n'), srcIds: u.map((c) => c.id) });
+        covered = new Set([...covered, ...u.map((c) => c.id)]);
+      });
       flush();
-      useApp.setState((s) => (s.busy.translate ? { busy: { ...s.busy, translate: { job: 'translate', label: `Đã dịch ${done}/${targets.length} câu`, p: done / targets.length } } } : {}));
+      const n = covered.size + empty;
+      if (get().busy.translate) setBusy('translate', { label: `Đang dịch, xong ${n}/${total} câu`, p: n / total });
     });
-    await task('translate', 'Đang dịch', async () => {
-      await call('translate', { engine, from, to, toName: LANGS.find((l) => l[0] === to)![1], lines: targets.map((c) => c.text), model, note });
-      const lost = [...ids].filter((x) => !fresh.has(x)).length;
-      toast(lost ? `Dịch xong, còn ${lost} câu chưa có kết quả. Bấm "Dịch câu còn thiếu" để thử lại.` : `Đã dịch ${targets.length} câu và căn theo giờ câu gốc.`);
+    const ok = await task('translate', 'Đang gửi câu đầu tiên đi dịch', async () => {
+      await call('translate', { engine, from, to, toName: LANGS.find((l) => l[0] === to)![1], lines: jobs.map((j) => j.text), model, note });
+      return true;
     });
     off(); endGesture();
+    if (ok) {
+      const text = empty ? `Đã dịch ${covered.size}/${total} câu. Còn ${empty} câu chưa có kết quả, bấm "Dịch câu còn thiếu" để thử lại.` : `Đã dịch đủ ${total} câu gốc, ngắt lại theo ý và căn theo giờ gốc.`;
+      finish('translate', !empty, text); toast(text);
+    }
   };
   return (
     <>
@@ -236,23 +260,24 @@ export function TranslatePanel() {
         <div className="editor-row">
           <button className="primary" disabled={!src.length || !!busy} onClick={() => (dst.length && missing.length < src.length ? set({ ask: { title: 'Dịch lại toàn bộ?', body: 'Bản dịch hiện tại sẽ bị thay. Có thể hoàn tác.', options: [{ label: 'Dịch lại', primary: true, run: () => run(src) }] } }) : run(src))}>Dịch {src.length || ''} câu</button>
           {missing.length > 0 && missing.length < src.length && <button disabled={!!busy} onClick={() => run(missing)}>Dịch câu còn thiếu ({missing.length})</button>}
-          {busy && <button onClick={() => call('cancel', 'translate')}>Dừng</button>}
         </div>
+        <JobCard job="translate" start="Đang gửi câu đầu tiên đi dịch" />
         {!src.length && <p className="hint">Mở phụ đề gốc trước.</p>}
       </Group>
       <Group title="Bản dịch làm bên ngoài" hint="Nhận SRT đã dịch, kể cả khi lệch giờ hoặc khác số câu, và file chữ mỗi dòng một câu. Giờ được lấy theo câu gốc.">
         <button onClick={() => openTranslation()}>Mở bản dịch</button>
       </Group>
-      <Group title="Căn câu dịch theo câu gốc" hint="Câu bị chỉnh giờ tay sẽ được giữ nguyên.">
-        <Slider label="Ngắt câu dài hơn" value={fit.maxChars} min={0} max={160} step={4} show={(v) => (v ? `${v} ký tự` : 'không ngắt')} onChange={(maxChars) => setFit({ maxChars })} />
-        <Slider label="Tốc độ đọc tối đa" value={fit.maxCps} min={10} max={30} show={(v) => `${v} ký tự/giây`} onChange={(maxCps) => setFit({ maxCps })} />
-        <Slider label="Kéo dài thêm tối đa" value={fit.maxExtend} min={0} max={4000} step={100} show={(v) => `${v / 1000} giây`} onChange={(maxExtend) => setFit({ maxExtend })} />
-        <button disabled={!src.length || !dst.length} onClick={() => { const s = get(), r = fitToSource(s.src, s.dst, s.fit); edit({ dst: r }); toast(`Đã căn lại. Bản dịch có ${r.length} câu.`); }}>Căn lại toàn bộ</button>
+      <Group title="Ngắt câu thông minh" hint="Ghép các mảnh của cùng một câu rồi ngắt lại ở chỗ nghỉ tự nhiên, bám theo giờ câu gốc. Câu bạn đã tự ngắt hoặc chỉnh giờ tay được giữ nguyên.">
+        <Seg label="Số dòng tối đa" value={String(fit.maxLines)} onChange={(v) => refit({ maxLines: +v })} options={[['1', 'Một dòng'], ['2', 'Tối đa hai dòng']]} />
+        <Slider label="Mỗi dòng tối đa" value={fit.maxLine} min={20} max={60} show={(v) => `${v} ký tự`} onChange={(maxLine) => refit({ maxLine })} />
+        <Slider label="Tốc độ đọc tối đa" value={fit.maxCps} min={10} max={30} show={(v) => `${v} ký tự/giây`} onChange={(maxCps) => refit({ maxCps })} />
+        <Slider label="Kéo dài thêm tối đa" value={fit.maxExtend} min={0} max={4000} step={100} show={(v) => `${v / 1000} giây`} onChange={(maxExtend) => refit({ maxExtend })} />
+        <button disabled={!src.length || !dst.length} onClick={() => { const s = get(), r = fitToSource(s.src, s.dst, s.fit); edit({ dst: r }); toast(`Đã ngắt lại. Bản dịch hiện thành ${r.length} lần.`); }}>Ngắt lại toàn bộ</button>
       </Group>
       <Group title="Lưu phụ đề ra file">
         <div className="editor-row">
-          <button disabled={!dst.length} onClick={() => saveSrt(toSrt(get().dst), 'dich')}>Bản dịch</button>
-          <button disabled={!src.length} onClick={() => saveSrt(toSrt(get().src), 'goc')}>Bản gốc</button>
+          <button disabled={!dst.length} onClick={() => saveSrt(toSrt(get().dst, get().fit), 'dich')}>Bản dịch</button>
+          <button disabled={!src.length} onClick={() => saveSrt(toSrt(get().src, get().fit), 'goc')}>Bản gốc</button>
         </div>
       </Group>
     </>
@@ -299,6 +324,7 @@ export function StylePanel() {
           {!BUILTIN.includes(t.fontFamily) && !fonts.includes(t.fontFamily) && <option>{t.fontFamily}</option>}
         </select></label>
         <Slider label="Cỡ chữ" value={t.fontSize} min={18} max={140} onChange={(fontSize) => put({ fontSize })} />
+        <p className="hint">Câu nào rộng quá khung sẽ tự thu nhỏ để vừa số dòng đã chọn trong thẻ Dịch.</p>
         <Slider label="Cách chữ" value={t.letterSpacing} min={-3} max={20} step={0.5} onChange={(letterSpacing) => put({ letterSpacing })} />
         <Slider label="Cách dòng" value={t.lineHeight} min={0.9} max={2} step={0.05} onChange={(lineHeight) => put({ lineHeight })} />
         <div className="editor-row"><Check label="Đậm" value={t.bold} onChange={(bold) => put({ bold })} /><Check label="Nghiêng" value={t.italic} onChange={(italic) => put({ italic })} /><Check label="In hoa" value={t.uppercase} onChange={(uppercase) => put({ uppercase })} /></div>
@@ -362,13 +388,17 @@ export function DubPanel() {
     const total = new Map(list.map((u) => [clipKey(u, dub), u]));
     let n = 0, fails = 0;
     const got: Record<string, DubClip> = {};
-    const paint = () => { useApp.setState((s) => ({ clips: { ...s.clips, ...got }, ...(s.busy.tts ? { busy: { ...s.busy, tts: { job: 'tts', label: `Đã đọc ${n}/${total.size} câu`, p: n / total.size } } } : {}) })); };
-    const offs = [on('clip', (c: DubClip) => { got[c.key] = c; n++; if (n % 5 === 0 || n === total.size) paint(); }), on('clipFail', () => { fails++; })];
-    await task('tts', 'Đang tạo giọng đọc', async () => {
-      await call('tts', [...total].map(([key, u]) => ({ key, text: u.text, voice: u.voice, rate: dub.rate, pitch: dub.pitch })));
-      if (list.length > 1) toast(fails ? `Xong, còn ${fails} câu lỗi. Bấm tạo lại để thử tiếp.` : 'Đã tạo xong giọng đọc. Bấm phát để nghe.');
-    });
-    paint(); offs.forEach((f) => f());
+    let at = 0;
+    const paint = (force = false) => {
+      if (!force && Date.now() - at < 300) return;
+      at = Date.now();
+      useApp.setState((s) => ({ clips: { ...s.clips, ...got } }));
+      if (get().busy.tts) setBusy('tts', { label: `Đang tạo giọng đọc, xong ${n}/${total.size} câu`, p: n / total.size });
+    };
+    const offs = [on('clip', (c: DubClip) => { got[c.key] = c; n++; paint(n === total.size); }), on('clipFail', () => { fails++; })];
+    const ok = await task('tts', 'Đang kết nối dịch vụ giọng đọc', async () => { await call('tts', [...total].map(([key, u]) => ({ key, text: u.text, voice: u.voice, rate: dub.rate, pitch: dub.pitch }))); return true; });
+    paint(true); offs.forEach((f) => f());
+    if (ok) { const text = fails ? `Đã đọc ${n}/${total.size} câu, còn ${fails} câu lỗi. Bấm tạo lại để thử tiếp.` : `Đã đọc xong ${n} câu. Bấm phát để nghe.`; finish('tts', !fails, text); toast(text); }
     if (!dub.enabled && Object.keys(got).length) setDub({ enabled: true }, '');
   };
   return (
@@ -382,8 +412,8 @@ export function DubPanel() {
         <Check label="Đọc liền mạch các câu bị ngắt từ một câu gốc" value={dub.joinSplit} onChange={(joinSplit) => setDub({ joinSplit }, '')} />
         <div className="editor-row">
           <button className="primary" disabled={!need.length || !!busy} onClick={() => make()}>{need.length ? `Tạo giọng đọc ${need.length} câu` : units.length ? 'Đã có đủ giọng đọc' : 'Chưa có câu để đọc'}</button>
-          {busy && <button onClick={() => call('cancel', 'tts')}>Dừng</button>}
         </div>
+        <JobCard job="tts" start="Đang kết nối dịch vụ giọng đọc" />
         <p className="hint">Cần mạng: chữ được gửi tới dịch vụ đọc của Microsoft hoặc Google. Sửa câu nào chỉ phải đọc lại câu đó.</p>
       </Group>
       <Group title="Âm lượng">

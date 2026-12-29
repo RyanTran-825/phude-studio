@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseSubtitles, toSrt, toBilingualSrt, parseTime } from '../src/core/srt';
 import { fixOverlaps, linear, shift, twoPoint, activeAt } from '../src/core/timing';
-import { autoSplit, distribute, fitToSource, mergeNext, splitDst, splitText, weight } from '../src/core/fit';
+import { breakLines, distribute, fitToSource, mergeNext, segment, sentences, splitDst, splitText, weight } from '../src/core/fit';
 import { alignTranslation } from '../src/core/align';
 import { guessSync } from '../src/core/sync';
 import { clipKey, dubUnits, duckGain, scheduleDub } from '../src/core/dub';
@@ -63,11 +63,44 @@ describe('ngắt câu', () => {
     expect(p[0].endsWith(',')).toBe(true);
     expect(p.join(' ')).toBe(long);
   });
-  it('autoSplit giữ giới hạn', () => {
-    const p = autoSplit(long, 60);
-    expect(p.every((x) => weight(x) <= 60)).toBe(true);
+  it('câu dài được ngắt, mỗi lần hiện vừa 2 dòng, không mất chữ', () => {
+    const p = segment(long, [cue('a', 0, 9000)], fit);
+    expect(p.length).toBeGreaterThan(1);
     expect(p.join(' ')).toBe(long);
-    expect(autoSplit('ngắn', 60)).toEqual(['ngắn']);
+    for (const x of p) { const l = breakLines(x, fit); expect(l.length).toBeLessThanOrEqual(2); expect(Math.max(...l.map(weight))).toBeLessThanOrEqual(fit.maxLine); }
+    expect(segment('ngắn', [cue('a', 0, 900)], fit)).toEqual(['ngắn']);
+  });
+  it('câu bị cắt giữa "đến | nửa đêm" được ghép rồi ngắt lại ở dấu phẩy', () => {
+    const src = [cue('a', 0, 2500, "We're going to my house for the party, until"), cue('b', 2550, 5000, "midnight, we'll eat cake.")];
+    expect(sentences(src).length).toBe(1);
+    const old: DstCue[] = [{ ...cue('1', 0, 2500, 'Chúng ta sẽ đến nhà tớ dự tiệc, đến'), srcIds: ['a'] }, { ...cue('2', 2550, 5000, 'nửa đêm, chúng ta sẽ ăn bánh.'), srcIds: ['b'] }];
+    const r = fitToSource(src, old, fit);
+    expect(r.every((c) => /[,.]$/.test(c.text))).toBe(true);
+    expect(r.map((c) => c.text).join(' ')).toBe('Chúng ta sẽ đến nhà tớ dự tiệc, đến nửa đêm, chúng ta sẽ ăn bánh.');
+    expect(r[0].start).toBe(0); expect(r[r.length - 1].end).toBeGreaterThanOrEqual(5000);
+    expect(fitToSource(src, r, fit).map((c) => c.text)).toEqual(r.map((c) => c.text));
+  });
+  it('ghép câu: dừng ở dấu chấm, khoảng nghỉ dài, thoại nhiều người, tiếng động', () => {
+    const n = (...t: [number, number, string][]) => sentences(t.map(([a, b, x], i) => cue('' + i, a, b, x))).map((u) => u.length);
+    expect(n([0, 1000, 'Hello.'], [1000, 2000, 'I was going'], [2000, 3000, 'to the store.'])).toEqual([1, 2]);
+    expect(n([0, 1000, 'I was going'], [5000, 6000, 'to the store.'])).toEqual([1, 1]);
+    expect(n([0, 1000, 'and then'], [1000, 2000, '- Hi.\n- Hello.'], [2000, 3000, '[door slams]'], [3000, 4000, 'Go.'])).toEqual([1, 1, 1, 1]);
+    expect(n([0, 1000, 'I thought...'], [1000, 2000, 'you left.'], [2000, 3000, 'Wait...'], [3000, 4000, 'No.'])).toEqual([2, 1, 1]);
+  });
+  it('phụ đề không dấu câu không bị dồn thành một khối', () => {
+    const u = sentences(Array.from({ length: 60 }, (_, i) => cue('' + i, i * 2000, i * 2000 + 2000, 'so we go there now ok')));
+    expect(Math.max(...u.map((x) => x.length))).toBeLessThanOrEqual(3);
+  });
+  it('xuống dòng không tách cụm dính nhau', () => {
+    const l = breakLines('Tớ nghĩ là bọn mình nên về nhà trước khi trời tối hẳn', fit);
+    expect(l.length).toBe(2);
+    expect(/(là|nên|trước|khi)$/.test(l[0])).toBe(false);
+    expect(breakLines('- Đi chưa?\n- Rồi.', fit)).toEqual(['- Đi chưa?', '- Rồi.']);
+  });
+  it('không đụng tới câu người dùng đã tự ngắt', () => {
+    const src = [cue('a', 0, 4000, 'x y.')];
+    const r = fitToSource(src, splitDst([{ ...cue('1', 0, 4000, 'Một hai ba bốn năm.'), srcIds: ['a'] }], '1', 7), fit);
+    expect(r.map((c) => c.text)).toEqual(['Một hai', 'ba bốn năm.']);
   });
   it('tiếng Trung không có dấu cách', () => {
     expect(splitText('我告诉他我们不能再这样下去了，但是他不听', 2).join('')).toBe('我告诉他我们不能再这样下去了，但是他不听');
@@ -87,8 +120,8 @@ describe('ngắt câu', () => {
   it('căn theo gốc: mượn khoảng trống nhưng không đè câu sau, tôn trọng câu đã khóa', () => {
     const src = [cue('a', 0, 1000), cue('b', 1500, 2500), cue('c', 9000, 9500)];
     const dst: DstCue[] = [
-      { ...cue('1', 0, 1, 'x'.repeat(60)), srcIds: ['a'] },
-      { ...cue('2', 0, 1, 'x'.repeat(60)), srcIds: ['b'] },
+      { ...cue('1', 0, 1, 'xxxxx '.repeat(10).trim()), srcIds: ['a'] },
+      { ...cue('2', 0, 1, 'xxxxx '.repeat(10).trim()), srcIds: ['b'] },
       { ...cue('3', 7, 8, 'khóa'), srcIds: ['c'], locked: true },
     ];
     const r = fitToSource(src, dst, fit);
@@ -113,7 +146,7 @@ describe('ghép bản dịch', () => {
     inc.splice(20, 1);
     const r = alignTranslation(src, inc, fit);
     expect(r.untranslated).toBe(2);
-    expect(r.dst.filter((d) => d.srcIds[0] === 's50').length).toBe(2);
+    expect(r.dst.filter((d) => d.srcIds[0] === 's50').map((d) => d.text).join(' ')).toBe('word word word word word');
     expect(r.dst.find((d) => d.srcIds[0] === 's199')!.start).toBe(src[199].start);
   });
   it('văn bản không có giờ, gộp hai câu', () => {

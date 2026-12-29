@@ -44,7 +44,7 @@ async function google(req: TranslateReq, signal: AbortSignal, onPart: (at: numbe
   for (let i = 0; i < req.lines.length;) {
     const batch: string[] = [];
     let len = 0;
-    while (i + batch.length < req.lines.length && batch.length < 40 && (len += req.lines[i + batch.length].length) < 3500)
+    while (i + batch.length < req.lines.length && batch.length < 15 && (len += req.lines[i + batch.length].length) < 3500)
       batch.push(clean(req.lines[i + batch.length]) || '-');
     if (!batch.length) batch.push(clean(req.lines[i]).slice(0, 4500));
     let out = (await call(batch.join('\n'))).split('\n').map((s) => s.trim());
@@ -60,14 +60,14 @@ async function google(req: TranslateReq, signal: AbortSignal, onPart: (at: numbe
 }
 
 async function gemini(req: TranslateReq, key: string, signal: AbortSignal, onPart: (at: number, t: string[]) => void) {
-  const SIZE = 50;
+  const SIZE = 30;
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(req.model || 'gemini-3.7-flash')}:generateContent`;
   let tail: string[] = [];
   const ask = async (items: { i: number; t: string }[], ctx: string[]) => {
     const prompt = [
       `Bạn là người dịch phụ đề phim. Dịch từng câu sang ${req.toName}.`,
       'Các câu nối tiếp nhau trong cùng một cảnh, nên hãy dịch theo ngữ cảnh: xưng hô nhất quán, lời thoại tự nhiên, ngắn gọn để kịp đọc.',
-      'Mỗi mục vào phải có đúng một mục ra cùng số i. Không gộp, không tách, không thêm ghi chú. Nếu một câu bị cắt qua nhiều mục thì bản dịch cũng chia tương ứng.',
+      'Mỗi mục vào phải có đúng một mục ra cùng số i. Không gộp, không tách, không thêm ghi chú. Đặt dấu câu đầy đủ, đúng chỗ ngắt nghỉ tự nhiên khi nói.',
       req.note ? `Yêu cầu riêng của người dùng: ${req.note}` : '',
       ctx.length ? `Các câu ngay trước đó (chỉ để hiểu ngữ cảnh, không dịch lại):\n${ctx.join('\n')}` : '',
       `Dữ liệu cần dịch:\n${JSON.stringify(items)}`,

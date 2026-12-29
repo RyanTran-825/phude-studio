@@ -16,7 +16,9 @@ export const clock = {
 
 export type Tab = 'cue' | 'timing' | 'translate' | 'style' | 'dub';
 export interface Toast { id: number; kind: 'info' | 'error'; text: string; action?: { label: string; run: () => void } }
-export interface Busy { job: string; label: string; p: number | null }
+export interface Busy { job: string; label: string; p: number | null; since?: number }
+/** Kết quả lần chạy gần nhất, giữ lại trên thẻ tới lần chạy sau. */
+export interface Done { ok: boolean; text: string; at: number }
 
 interface State extends Project {
   file: string | null;
@@ -28,6 +30,7 @@ interface State extends Project {
   tab: Tab;
   clips: Record<string, DubClip>;
   busy: Record<string, Busy>;
+  done: Record<string, Done>;
   toasts: Toast[];
   ask: { title: string; body?: string; options: { label: string; primary?: boolean; run: () => void }[] } | null;
   exporting: boolean;
@@ -37,7 +40,7 @@ interface State extends Project {
 
 export const useApp = create<State>(() => ({
   ...emptyProject(), file: null, video: null, playSrc: null, peaks: null, energy: null, sel: null, tab: 'cue',
-  clips: {}, busy: {}, toasts: [], ask: null, exporting: false, dirty: false, canUndo: false, canRedo: false,
+  clips: {}, busy: {}, done: {}, toasts: [], ask: null, exporting: false, dirty: false, canUndo: false, canRedo: false,
 }));
 export const get = useApp.getState;
 export const set = useApp.setState;
@@ -79,14 +82,22 @@ export function toast(text: string, kind: Toast['kind'] = 'info', action?: Toast
 export const dismiss = (id: number) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
 export const setBusy = (job: string, b: Omit<Busy, 'job'> | null) => set((s) => {
   const busy = { ...s.busy };
-  if (b) busy[job] = { job, ...b }; else delete busy[job];
+  if (b) busy[job] = { since: s.busy[job]?.since ?? Date.now(), job, ...b }; else delete busy[job];
   return { busy };
 });
+/** Ghi lại kết quả trên thẻ và báo của Windows nếu người dùng đang ở cửa sổ khác. */
+export function finish(job: string, ok: boolean, text: string) {
+  set((s) => ({ done: { ...s.done, [job]: { ok, text, at: Date.now() } } }));
+  if (!document.hasFocus()) try { new Notification('PhuDe Studio', { body: text }); } catch { /* máy chặn thông báo */ }
+}
 /** Bọc một việc: hiện tiến độ, báo lỗi, im lặng khi người dùng tự hủy. */
 export async function task<T>(job: string, label: string, fn: () => Promise<T>): Promise<T | undefined> {
+  setBusy(job, null);
+  set((s) => { const done = { ...s.done }; delete done[job]; return { done }; });
   setBusy(job, { label, p: null });
   try { return await fn(); } catch (e: any) {
-    if (!(e instanceof Cancel)) toast(e.message ?? String(e), 'error');
+    if (e instanceof Cancel) set((s) => ({ done: { ...s.done, [job]: { ok: false, text: 'Đã dừng. Phần đã làm xong vẫn được giữ.', at: Date.now() } } }));
+    else { toast(e.message ?? String(e), 'error'); finish(job, false, e.message ?? String(e)); }
     return undefined;
   } finally { setBusy(job, null); }
 }
@@ -231,7 +242,7 @@ async function load(text: string, file: string | null) {
   try { p = JSON.parse(text); if (!Array.isArray(p.src) || !Array.isArray(p.dst)) throw 0; } catch { throw new Error('File dự án bị hỏng hoặc không đúng định dạng.'); }
   const d = defaultStyle();
   set({
-    src: p.src, dst: p.dst, videoPath: null, video: null, playSrc: null, peaks: null, energy: null, sel: null, clips: {},
+    src: p.src, dst: p.dst, videoPath: null, video: null, playSrc: null, peaks: null, energy: null, sel: null, clips: {}, done: {},
     style: { ...d, ...p.style, dst: { ...d.dst, ...p.style?.dst }, src: { ...d.src, ...p.style?.src } },
     dub: { ...defaultDub(), ...p.dub }, fit: { ...defaultFit(), ...p.fit }, file,
   });

@@ -190,10 +190,11 @@ function create() {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
+  app.setAppUserModelId('com.ryantran.phudestudio');
   app.whenReady().then(() => {
     protocol.handle('media', serve);
-    session.defaultSession.setPermissionRequestHandler((_w, p, cb) => cb((p as string) === 'local-fonts'));
-    session.defaultSession.setPermissionCheckHandler((_w, p) => (p as string) === 'local-fonts');
+    session.defaultSession.setPermissionRequestHandler((_w, p, cb) => cb(['local-fonts', 'notifications'].includes(p as string)));
+    session.defaultSession.setPermissionCheckHandler((_w, p) => ['local-fonts', 'notifications'].includes(p as string));
     create();
     cleanup();
   });

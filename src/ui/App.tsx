@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { clock, dismiss, edit, get, offerRecovery, openProject, openSource, openTranslation, openVideo, patchCue, projectName, redo, removeCue, saveProject, set, Tab, undo, useApp } from './store';
 import { splitDst } from '../core/fit';
-import { call } from './native';
 import { Icon } from './bits';
 import { DinoBrand } from './Dino';
+import { JobStrip } from './Jobs';
 import { Player } from './Player';
 import { CueList } from './CueList';
 import { Timeline } from './Timeline';
@@ -66,7 +66,7 @@ function keys(e: KeyboardEvent) {
 }
 
 export function App() {
-  const tab = useApp((s) => s.tab), busy = useApp((s) => s.busy), toasts = useApp((s) => s.toasts), exporting = useApp((s) => s.exporting);
+  const tab = useApp((s) => s.tab), toasts = useApp((s) => s.toasts), exporting = useApp((s) => s.exporting);
   const canUndo = useApp((s) => s.canUndo), canRedo = useApp((s) => s.canRedo), video = useApp((s) => s.video), dirty = useApp((s) => s.dirty);
   useApp((s) => s.file);
   useEffect(() => {
@@ -76,7 +76,6 @@ export function App() {
     offerRecovery();
     return () => { removeEventListener('keydown', keys); removeEventListener('dragover', over); removeEventListener('drop', dropped); };
   }, []);
-  const jobs = Object.values(busy).filter((b) => b.job !== 'export');
   return (
     <div className="app">
       <header className="top">
@@ -90,9 +89,9 @@ export function App() {
         <button className="icon" title="Hoàn tác (Ctrl + Z)" disabled={!canUndo} onClick={undo}><Icon n="undo" /></button>
         <button className="icon" title="Làm lại (Ctrl + Y)" disabled={!canRedo} onClick={redo}><Icon n="redo" /></button>
         <span className="name">{projectName()}{dirty ? ' (chưa lưu)' : ''}</span>
-        {jobs.map((b) => <span key={b.job} className="job" role="status">{b.label}{b.p != null && <progress value={b.p} max={1} />}<button className="icon" aria-label="Dừng" title="Dừng" onClick={() => call('cancel', b.job)}><Icon n="x" /></button></span>)}
         <button className="primary" disabled={!video} title="Ctrl + E" onClick={() => set({ exporting: true })}>Xuất video</button>
       </header>
+      <JobStrip />
       <main>
         <CueList />
         <Player />

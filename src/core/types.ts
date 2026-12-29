@@ -11,6 +11,8 @@ export interface DstCue extends Cue {
   srcIds: string[];
   /** Người dùng đã tự chỉnh giờ: các lệnh căn tự động sẽ không đụng vào. */
   locked?: boolean;
+  /** Người dùng đã tự ngắt/gộp: lệnh ngắt tự động giữ nguyên cách chia này. */
+  manual?: boolean;
   /** Giọng đọc riêng cho câu này (để trống = giọng chung). */
   voice?: string;
 }
@@ -56,8 +58,10 @@ export interface StyleSet {
 }
 
 export interface FitOptions {
-  /** Tự ngắt câu dịch dài hơn số ký tự này thành nhiều câu nối tiếp. 0 = không ngắt */
-  maxChars: number;
+  /** Số ký tự tối đa trên một dòng */
+  maxLine: number;
+  /** Số dòng tối đa mỗi lần hiện: 1 hoặc 2 */
+  maxLines: number;
   /** Tốc độ đọc tối đa (ký tự/giây); nhanh hơn thì kéo dài câu vào khoảng trống phía sau */
   maxCps: number;
   /** Được lấn vào khoảng trống sau câu gốc tối đa bao nhiêu ms */
@@ -134,7 +138,7 @@ export const defaultStyle = (): StyleSet => ({
   x: 0.5, y: 0.94, maxWidth: 0.82, srcPosition: 'above', gap: 8,
 });
 
-export const defaultFit = (): FitOptions => ({ maxChars: 84, maxCps: 18, maxExtend: 1500, minGap: 40 });
+export const defaultFit = (): FitOptions => ({ maxLine: 38, maxLines: 2, maxCps: 18, maxExtend: 1500, minGap: 40 });
 
 export const defaultDub = (): DubSettings => ({
   enabled: false, track: 'dst', voice: 'vi-VN-HoaiMyNeural', rate: 0, pitch: 0, volume: 1,

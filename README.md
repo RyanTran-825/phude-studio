@@ -4,7 +4,7 @@ App desktop Windows để chèn, dịch, căn giờ phụ đề và thêm thuy�
 
 ## Cài và chạy
 
-- **Dùng luôn:** mở `release/PhuDe-Studio-Setup-1.1.0.exe`. File chưa có chữ ký số nên Windows SmartScreen có thể hỏi; chọn *More info*, rồi *Run anyway*.
+- **Dùng luôn:** mở `release/PhuDe-Studio-Setup-1.2.0.exe`. File chưa có chữ ký số nên Windows SmartScreen có thể hỏi; chọn *More info*, rồi *Run anyway*.
 - **Chạy từ mã nguồn** (cần Node.js 22 trở lên):
 
   ```bash
@@ -18,8 +18,8 @@ App desktop Windows để chèn, dịch, căn giờ phụ đề và thêm thuy�
 
 1. **Mở video**, rồi mở **Phụ đề gốc** (SRT, VTT, ASS; kéo thả cũng được).
 2. Phụ đề lệch: thẻ **Căn giờ**, bấm *Tìm độ lệch*, hoặc dời tay, hoặc kéo giãn theo hai mốc.
-3. Bản dịch: thẻ **Dịch** để dịch tự động, hoặc bấm **Bản dịch** để mở file dịch sẵn. Giờ được lấy theo câu gốc.
-4. Câu dịch quá dài: chọn câu, đặt con trỏ tại chỗ muốn ngắt, bấm *Ngắt câu* (`Ctrl + Enter`), rồi kéo ranh giới giữa các phần.
+3. Bản dịch: thẻ **Dịch** để dịch tự động, hoặc bấm **Bản dịch** để mở file dịch sẵn. App ghép các dòng gốc thành câu trọn vẹn, dịch cả câu, rồi ngắt lại ở chỗ nghỉ tự nhiên, mỗi lần hiện tối đa hai dòng.
+4. Muốn tự ngắt: chọn câu, đặt con trỏ tại chỗ muốn ngắt, bấm *Ngắt câu* (`Ctrl + Enter`), rồi kéo ranh giới giữa các phần.
 5. Thẻ **Kiểu chữ** để chỉnh phông, màu, viền, nền, khoảng cách, vị trí. Có thể kéo thẳng phụ đề trên hình.
 6. Thẻ **Thuyết minh** để tạo giọng đọc.
 7. **Xuất video.**
