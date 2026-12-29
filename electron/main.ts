@@ -129,7 +129,7 @@ handle('setKey', async (k: string) => {
   if (!safeStorage.isEncryptionAvailable()) throw new Error('Máy này không mã hóa được key nên không lưu.');
   await fs.writeFile(keyFile(), safeStorage.encryptString(k));
 });
-handle('translate', (req: TranslateReq) => job('translate', async (s) => translate(req, await readKey(), s, (at, t) => send('translated', at, t))));
+handle('translate', (req: TranslateReq) => job('translate', async (s) => translate(req, await readKey(), s, (at, t) => send('translated', at, t), (text, p) => send('progress', 'translate', text, p))));
 handle('tts', (items: TtsItem[]) => job('tts', (s) => synthesize(items, data('voices'), s,
   (c) => { allowed.add(c.file); send('clip', c); }, (k, m) => send('clipFail', k, m))));
 handle('cachedClips', async (keys: string[]) => { const c = await cachedClips(keys, data('voices')); c.forEach((x) => allowed.add(x.file)); return c; });

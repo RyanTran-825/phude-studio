@@ -258,13 +258,14 @@ export function TranslatePanel() {
       const n = covered.size + empty;
       if (get().busy.translate) setBusy('translate', { label: `Đang dịch, xong ${n}/${total} câu`, p: n / total });
     });
+    let extra = '';
     const ok = await task('translate', 'Đang gửi câu đầu tiên đi dịch', async () => {
-      await call('translate', { engine, from, to, toName: LANGS.find((l) => l[0] === to)![1], lines: jobs.map((j) => j.text), model, note });
+      extra = await call<string>('translate', { engine, from, to, toName: LANGS.find((l) => l[0] === to)![1], lines: jobs.map((j) => j.text), model, note });
       return true;
     });
     off(); endGesture();
     if (ok) {
-      const text = empty ? `Đã dịch ${covered.size}/${total} câu. Còn ${empty} câu chưa có kết quả, bấm "Dịch câu còn thiếu" để thử lại.` : `Đã dịch đủ ${total} câu gốc, ngắt lại theo ý và căn theo giờ gốc.`;
+      const text = (empty ? `Đã dịch ${covered.size}/${total} câu. Còn ${empty} câu chưa có kết quả, bấm "Dịch câu còn thiếu" để thử lại.` : `Đã dịch đủ ${total} câu gốc, ngắt lại theo ý và căn theo giờ gốc.`) + (extra ? ` ${extra}` : '');
       finish('translate', !empty, text); toast(text);
     }
   };

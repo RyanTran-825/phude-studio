@@ -4,7 +4,7 @@ App desktop Windows để chèn, dịch, căn giờ phụ đề và thêm thuy�
 
 ## Cài và chạy
 
-- **Dùng luôn:** mở `release/PhuDe-Studio-Setup-1.5.0.exe`. File chưa có chữ ký số nên Windows SmartScreen có thể hỏi; chọn *More info*, rồi *Run anyway*.
+- **Dùng luôn:** mở `release/PhuDe-Studio-Setup-1.5.1.exe`. File chưa có chữ ký số nên Windows SmartScreen có thể hỏi; chọn *More info*, rồi *Run anyway*.
 - **Chạy từ mã nguồn** (cần Node.js 22 trở lên):
 
   ```bash

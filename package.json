@@ -1,7 +1,7 @@
 {
   "name": "phude-studio",
   "productName": "PhuDe Studio",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Chèn, dịch, căn chỉnh phụ đề và thuyết minh AI cho video",
   "author": "RyanTran-825",
   "license": "MIT",
@@ -42,7 +42,7 @@
     "dev": "node scripts/dev.mjs",
     "build": "tsc && vite build && node scripts/build-electron.mjs",
     "start": "npm run build && electron .",
-    "test": "vitest run tests/core.test.ts",
+    "test": "vitest run tests/core.test.ts tests/translate.test.ts",
     "test:e2e": "npm run build && node tests/e2e.mjs",
     "dist": "npm run build && node scripts/fetch-win-bin.mjs && electron-builder --win"
   },
