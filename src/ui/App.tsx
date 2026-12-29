@@ -1,3 +1,5 @@
+import { BatchDialog } from './BatchDialog';
+import { useBatch } from './batch';
 import { useEffect, useRef } from 'react';
 import { clock, dismiss, edit, get, offerRecovery, openProject, openSource, openTranslation, openVideo, patchCue, projectName, redo, removeCue, saveProject, set, Tab, undo, useApp } from './store';
 import { splitDst } from '../core/fit';
@@ -72,6 +74,7 @@ function keys(e: KeyboardEvent) {
 }
 
 export function App() {
+  const batch = useBatch((s) => s.open);
   const tab = useApp((s) => s.tab), toasts = useApp((s) => s.toasts), exporting = useApp((s) => s.exporting);
   const canUndo = useApp((s) => s.canUndo), canRedo = useApp((s) => s.canRedo), video = useApp((s) => s.video), dirty = useApp((s) => s.dirty);
   useApp((s) => s.file);
@@ -92,6 +95,7 @@ export function App() {
         <i className="bar" />
         <button onClick={() => openProject()}>Mở dự án</button>
         <button onClick={() => saveProject()} title="Ctrl + S">Lưu dự án</button>
+        <button title="Nghe, dịch và lưu phụ đề lần lượt cho mọi video trong một thư mục" onClick={() => useBatch.setState({ open: true })}>Cả thư mục</button>
         <button className="icon" title="Hoàn tác (Ctrl + Z)" disabled={!canUndo} onClick={undo}><Icon n="undo" /></button>
         <button className="icon" title="Làm lại (Ctrl + Y)" disabled={!canRedo} onClick={redo}><Icon n="redo" /></button>
         <span className="name">{projectName()}{dirty ? ' (chưa lưu)' : ''}</span>
@@ -110,6 +114,7 @@ export function App() {
       <div className="toasts" aria-live="polite">{toasts.map((t) => (
         <div key={t.id} className={`toast ${t.kind}`}><span>{t.text}</span>{t.action && <button className="link" onClick={() => { dismiss(t.id); t.action!.run(); }}>{t.action.label}</button>}<button className="icon" aria-label="Đóng" onClick={() => dismiss(t.id)}><Icon n="x" /></button></div>))}</div>
       {exporting && video && <ExportDialog />}
+      {batch && <BatchDialog />}
       <Ask />
     </div>
   );

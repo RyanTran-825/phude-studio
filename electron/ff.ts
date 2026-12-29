@@ -1,5 +1,6 @@
 import { app } from 'electron';
 import { spawn, ChildProcess } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import type { VideoInfo } from '../src/core/types';
 
@@ -11,6 +12,13 @@ export const ffprobePath = () =>
 
 export const running = new Set<ChildProcess>();
 
+/** Chế độ cả thư mục: 'gentle' chỉ dùng CPU rảnh, 'full' vẫn dưới các ứng dụng đang dùng một bậc. */
+export const pace: { mode: 'gentle' | 'full' | null } = { mode: null };
+export const calm = (pid?: number) => {
+  if (!pid || !pace.mode) return;
+  try { os.setPriority(pid, pace.mode === 'gentle' ? os.constants.priority.PRIORITY_LOW : os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* không đổi được thì chạy bình thường */ }
+};
+
 export class Cancelled extends Error { constructor() { super('Đã hủy'); } }
 
 interface RunOpts { bin?: string; onOut?: (b: Buffer) => void; signal?: AbortSignal; cwd?: string }
@@ -21,6 +29,7 @@ export function run(args: string[], o: RunOpts = {}): Promise<string> {
     if (o.signal?.aborted) return reject(new Cancelled());
     const p = spawn(o.bin ?? ffmpegPath(), args, { windowsHide: true, cwd: o.cwd, stdio: ['ignore', 'pipe', 'pipe'] });
     running.add(p);
+    calm(p.pid);
     let err = '';
     const out: Buffer[] = [];
     const kill = () => p.kill('SIGKILL');

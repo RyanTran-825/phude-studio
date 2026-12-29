@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { clock, edit, endGesture, familyOf, findPart, finish, get, guard, openTranslation, patchCue, removeCue, set, setBusy, setDub, setStyle, shiftPart, task, toast, useApp } from './store';
 import { DstCue, DubClip, FitOptions, newId, TextStyle, Track, defaultText } from '../core/types';
-import { fitToSource, isDialogue, mergeNext, sentences, splitDst, sourceRange } from '../core/fit';
+import { fitToSource, mergeNext, splitDst, sourceRange } from '../core/fit';
 import { cps, fixOverlaps, linear, shift, twoPoint } from '../core/timing';
 import { guessSync, SyncGuess } from '../core/sync';
 import { clipKey, dubUnits } from '../core/dub';
@@ -10,6 +10,7 @@ import { call, on } from './native';
 import { Check, Color, Group, Icon, Seg, Slider, TimeInput } from './bits';
 import { useSlots } from './Player';
 import { AsrGroup } from './Asr';
+import { planTranslation, untranslated } from '../core/units';
 import { JobCard } from './Jobs';
 
 /* ---------------- Câu ---------------- */
@@ -212,8 +213,8 @@ export function TimingPanel() {
 const refit = (p: Partial<FitOptions>) => { const s = get(), fit = { ...s.fit, ...p }; edit({ fit, dst: s.src.length ? fitToSource(s.src, s.dst, fit) : s.dst }, 'fit'); };
 
 export const LANGS: [string, string, string][] = [['vi', 'Tiếng Việt', 'vie'], ['en', 'Tiếng Anh', 'eng'], ['zh-CN', 'Tiếng Trung', 'chi'], ['ja', 'Tiếng Nhật', 'jpn'], ['ko', 'Tiếng Hàn', 'kor'], ['th', 'Tiếng Thái', 'tha'], ['fr', 'Tiếng Pháp', 'fre'], ['de', 'Tiếng Đức', 'ger'], ['es', 'Tiếng Tây Ban Nha', 'spa'], ['ru', 'Tiếng Nga', 'rus'], ['id', 'Tiếng Indonesia', 'ind']];
-const pref = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
-const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* bỏ qua */ } };
+export const pref = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
+export const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* bỏ qua */ } };
 const usePref = (k: string, d: string) => { const [v, s] = useState(() => pref(k, d)); return [v, (x: string) => { s(x); keep(k, x); }] as const; };
 
 export function TranslatePanel() {
@@ -222,49 +223,30 @@ export function TranslatePanel() {
   const [hasKey, setHasKey] = useState(false), [key, setKey] = useState('');
   const src = useApp((s) => s.src), dst = useApp((s) => s.dst), fit = useApp((s) => s.fit), busy = useApp((s) => s.busy.translate);
   useEffect(() => { call('hasKey').then(setHasKey); }, []);
-  const missing = useMemo(() => { const has = new Set(dst.filter((d) => d.text.trim()).flatMap((d) => d.srcIds)); return src.filter((c) => !has.has(c.id)); }, [src, dst]);
+  const missing = useMemo(() => untranslated(src, dst), [src, dst]);
 
   const run = async (targets: typeof src) => {
-    const want = new Set(targets.map((c) => c.id));
-    // Dịch theo câu trọn vẹn chứ không theo dòng phụ đề, để bản dịch không gãy giữa câu
-    const units = sentences(get().src).filter((u) => u.some((c) => want.has(c.id)));
-    const jobs = units.flatMap((u, i) => {
-      const flat = u.map((c) => c.text.replace(/\s+/g, ' ').trim()).join(' ');
-      return u.length === 1 && isDialogue(u[0].text) ? u[0].text.split('\n').map((text) => ({ i, text })) : [{ i, text: flat }];
-    });
-    const parts = units.map(() => [] as string[]), left = units.map(() => 0);
-    jobs.forEach((j) => left[j.i]++);
-    const total = units.reduce((n, u) => n + u.length, 0);
-    const ready: DstCue[] = [];
-    let covered = new Set<string>(), empty = 0;
+    const plan = planTranslation(get().src, targets), { total } = plan;
     const old = get().dst;
     const flush = () => {
       const s = get();
-      const base = old.filter((d) => !d.srcIds.some((x) => covered.has(x)));
-      edit({ dst: [...base, ...fitToSource(s.src, ready, s.fit)], style: { ...s.style, show: s.style.show === 'src' ? 'dst' : s.style.show } }, 'translate');
+      const base = old.filter((d) => !d.srcIds.some((x) => plan.covered.has(x)));
+      edit({ dst: [...base, ...fitToSource(s.src, plan.ready, s.fit)], style: { ...s.style, show: s.style.show === 'src' ? 'dst' : s.style.show } }, 'translate');
     };
     const off = on('translated', (at: number, t: string[]) => {
-      t.forEach((text, k) => {
-        const j = jobs[at + k];
-        if (!j) return;
-        if (text) parts[j.i].push(text);
-        if (--left[j.i]) return;
-        const u = units[j.i];
-        if (!parts[j.i].length) { empty += u.length; return; }
-        ready.push({ id: newId(), start: u[0].start, end: u[u.length - 1].end, text: parts[j.i].join('\n'), srcIds: u.map((c) => c.id) });
-        covered = new Set([...covered, ...u.map((c) => c.id)]);
-      });
+      plan.take(at, t);
       flush();
-      const n = covered.size + empty;
+      const n = plan.covered.size + plan.empty;
       if (get().busy.translate) setBusy('translate', { label: `Đang dịch, xong ${n}/${total} câu`, p: n / total });
     });
     let extra = '';
     const ok = await task('translate', 'Đang gửi câu đầu tiên đi dịch', async () => {
-      extra = await call<string>('translate', { engine, from, to, toName: LANGS.find((l) => l[0] === to)![1], lines: jobs.map((j) => j.text), model, note });
+      extra = await call<string>('translate', { engine, from, to, toName: LANGS.find((l) => l[0] === to)![1], lines: plan.lines, model, note });
       return true;
     });
     off(); endGesture();
     if (ok) {
+      const { empty, covered } = plan;
       const text = (empty ? `Đã dịch ${covered.size}/${total} câu. Còn ${empty} câu chưa có kết quả, bấm "Dịch câu còn thiếu" để thử lại.` : `Đã dịch đủ ${total} câu gốc, ngắt lại theo ý và căn theo giờ gốc.`) + (extra ? ` ${extra}` : '');
       finish('translate', !empty, text); toast(text);
     }

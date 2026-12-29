@@ -7,6 +7,8 @@ import { guessSync } from '../src/core/sync';
 import { byName, energyOf, placeParts } from '../src/core/parts';
 import { cuesFromWords, dropLoops, tidyViet, Word } from '../src/core/words';
 import { looksBroken, mergeHeard } from '../src/core/merge';
+import { looksVietnamese, matchFolder, pickInner } from '../src/core/folder';
+import { planTranslation, untranslated } from '../src/core/units';
 import { clipKey, dubUnits, duckGain, scheduleDub } from '../src/core/dub';
 import { Cue, defaultDub, defaultFit, DstCue } from '../src/core/types';
 
@@ -294,6 +296,33 @@ describe('ghép hai lượt nghe', () => {
     expect(looksBroken("What? It's insane. I don't")).toBe(true);
     expect(looksBroken('Hold on a second. '.repeat(5))).toBe(true);
     expect(looksBroken('No, no, no, no. Where are you?')).toBe(false);
+  });
+});
+
+describe('cả thư mục', () => {
+  const f = (rel: string) => ({ rel, size: 10 });
+  it('xếp tập theo số, bỏ file app tự xuất, nhận phụ đề cùng tên', () => {
+    const r = matchFolder(['S1/Tập 10.mkv', 'S1/Tập 2.mkv', 'S1/Tập 2.en.srt', 'S1/Tập 2.phu-de.mkv', 'S1/Tập 10.vi.srt', 'S1/Tập 10.phude', 'poster.jpg'].map(f), 'English', 'vi');
+    expect(r.map((x) => x.rel)).toEqual(['S1/Tập 2.mkv', 'S1/Tập 10.mkv']);
+    expect(r[0]).toMatchObject({ srt: 'S1/Tập 2.en.srt', done: null, project: false });
+    expect(r[1]).toMatchObject({ srt: null, done: 'S1/Tập 10.vi.srt', project: true });
+  });
+  it('chọn đúng phụ đề trong video', () => {
+    const s = [{ text: true, lang: 'eng', title: 'Signs & Songs' }, { text: true, lang: 'spa' }, { text: true, lang: 'eng', title: 'Full' }];
+    expect(pickInner(s, 'English')).toBe(s[2]);
+    expect(pickInner([s[1]], 'English')).toBeNull();
+    expect(pickInner([{ text: true }], 'English')).not.toBeNull();
+    expect(pickInner([{ text: false, lang: 'eng' }], 'English')).toBeNull();
+  });
+  it('nhận ra phụ đề đã là tiếng Việt', () => {
+    expect(looksVietnamese('Tôi không biết anh đang ở đâu nữa.')).toBe(true);
+    expect(looksVietnamese('I have no idea where you are.')).toBe(false);
+  });
+  it('dịch dở thì chỉ gửi câu còn thiếu', () => {
+    const src = [cue('a', 0, 1000, 'One.'), cue('b', 1100, 2000, 'Two.'), cue('c', 2100, 3000, 'Three.')];
+    const p = planTranslation(src, src); p.take(0, ['Một.', 'Hai.']);
+    expect(p.ready).toHaveLength(2);
+    expect(planTranslation(src, untranslated(src, p.ready)).lines).toEqual(['Three.']);
   });
 });
 

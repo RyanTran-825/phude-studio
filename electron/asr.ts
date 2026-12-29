@@ -4,7 +4,7 @@ import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
-import { Cancelled, ffprobePath, run } from './ff';
+import { calm, Cancelled, ffprobePath, pace, run } from './ff';
 import type { AsrJob, AsrOut, UnzipJob } from './asr-worker';
 import type { Word } from '../src/core/words';
 import { mergeSpan } from '../src/core/merge';
@@ -21,7 +21,7 @@ const MODELS: Record<Engine, { archive: string; zip: number; disk: number; files
 const MB = 1048576;
 const settings = () => path.join(app.getPath('userData'), 'settings.json');
 const readSettings = async () => JSON.parse(await fs.readFile(settings(), 'utf8').catch(() => '{}'));
-const freeOf = async (dir: string): Promise<number> => {
+export const freeOf = async (dir: string): Promise<number> => {
   for (let d = dir; ; d = path.dirname(d)) {
     try { const s = await fs.statfs(d); return Math.floor((s.bavail * s.bsize) / MB); } catch { if (path.dirname(d) === d) return 0; }
   }
@@ -114,7 +114,7 @@ export async function transcribe(
   await run(['-v', 'error', '-y', '-progress', 'pipe:1', '-i', o.video, '-map', '0:a:0', '-af', `aresample=async=1:first_pts=0,${mix}dynaudnorm=f=300:g=11:p=0.8`, '-ac', '1', '-ar', '16000', '-f', 'f32le', pcm], {
     signal, onOut: (b) => { const m = /out_time_us=(\d+)/.exec(b.toString()); if (m) onP('Đang tách tiếng khỏi video', Math.min(1, +m[1] / 1000 / o.duration)); },
   });
-  const job: AsrJob = { addon: addonPath(), pcm, vad: vadPath(), engine: o.engine, dir: (await modelInfo(o.engine)).dir, langName: o.langName, threads: Math.max(2, Math.min(8, Math.ceil(os.cpus().length / 2))) };
+  const job: AsrJob = { addon: addonPath(), pcm, vad: vadPath(), engine: o.engine, dir: (await modelInfo(o.engine)).dir, langName: o.langName, threads: Math.max(pace.mode === 'gentle' ? 1 : 2, Math.min(8, Math.ceil(os.cpus().length / (pace.mode === 'gentle' ? 4 : 2)))) };
   onP('Đang nạp mô hình nghe', 0);
   const two = o.careful && o.engine === 'parakeet', draft: Word[][] = [], spans: [number, number][] = [];
   await worker(job, signal, (m) => {
@@ -146,7 +146,7 @@ function worker(job: AsrJob | UnzipJob, signal: AbortSignal, onMsg: (m: AsrOut) 
     const quit = () => child.kill(), stop = () => { result = new Cancelled(); child.kill(); };
     signal.addEventListener('abort', stop);
     app.once('before-quit', quit);
-    child.on('spawn', () => child.postMessage(job));
+    child.on('spawn', () => { calm(child.pid); child.postMessage(job); });
     child.on('message', (m: AsrOut) => {
       if (m.type === 'done') { result = null; child.kill(); } else if (m.type === 'error') { result = new Error(m.message); child.kill(); } else onMsg(m);
     });

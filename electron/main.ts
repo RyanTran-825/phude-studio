@@ -1,19 +1,20 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, protocol, safeStorage, session, shell } from 'electron';
 import { createReadStream, promises as fs } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import path from 'node:path';
-import { analyzeAudio, Cancelled, probe, run, running } from './ff';
+import { matchFolder } from '../src/core/folder';
+import { analyzeAudio, Cancelled, pace, probe, run, running } from './ff';
 import { translate, TranslateReq } from './translate';
 import { cachedClips, listVoices, synthesize, TtsItem } from './tts';
-import { asrInfo, Engine, removeModel, setModelRoot, transcribe } from './asr';
+import { asrInfo, Engine, freeOf, removeModel, setModelRoot, transcribe } from './asr';
 import { buildDubTrack, detectEncoders, ExportJob, runExport } from './export';
 
 const DEV = process.env.VITE_DEV_SERVER_URL;
 protocol.registerSchemesAsPrivileged([{ scheme: 'media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
 
 let win: BrowserWindow | null = null;
-let dirty = false;
+let dirty = false, batching = false;
 /** Chỉ những file người dùng đã mở (hoặc app tạo ra) mới được đọc qua media:// */
 const allowed = new Set<string>();
 const jobs = new Map<string, AbortController>();
@@ -167,6 +168,32 @@ handle('asr', (o: Parameters<typeof transcribe>[0]) => job('asr', async (s) => {
   try { await transcribe(o, tmp, s, (label, p) => { send('progress', 'asr', label, p); win?.setProgressBar(p); }, (i, w) => send('heard', i, w)); }
   finally { win?.setProgressBar(-1); await fs.rm(tmp, { recursive: true, force: true }); }
 }));
+handle('scanFolder', async (dir: string | null, langName: string, to: string) => {
+  if (!dir) {
+    const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory'], title: 'Chọn thư mục chứa video' });
+    if (r.canceled) return null;
+    dir = r.filePaths[0];
+  }
+  const files: { rel: string; size: number }[] = [];
+  const walk = async (sub: string, depth: number) => {
+    for (const d of await fs.readdir(path.join(dir!, sub), { withFileTypes: true }).catch(() => [])) {
+      const rel = sub ? `${sub}/${d.name}` : d.name;
+      if (d.isDirectory()) { if (depth < 3 && !/^[.$]|^node_modules$/.test(d.name)) await walk(rel, depth + 1); }
+      else if (d.isFile()) files.push({ rel, size: (await fs.stat(path.join(dir!, rel)).catch(() => null))?.size ?? 0 });
+      if (files.length > 20000) throw new Error('Thư mục này có quá nhiều file. Chọn đúng thư mục chứa phim.');
+    }
+  };
+  await walk('', 0);
+  const full = (r: string | null) => r && path.join(dir!, r);
+  return { dir, free: await freeOf(dir), list: matchFolder(files, langName, to).map((f) => ({ ...f, path: full(f.rel)!, srt: full(f.srt), done: full(f.done) })) };
+});
+let awake = -1;
+handle('batchMode', (m: 'gentle' | 'full' | null) => {
+  pace.mode = m;
+  if (awake >= 0) powerSaveBlocker.stop(awake);
+  awake = m ? powerSaveBlocker.start('prevent-app-suspension') : -1;
+  batching = !!m;
+});
 let encoders: Promise<string[]> | null = null;
 handle('encoders', () => (encoders ??= detectEncoders()));
 handle('reveal', (f: string) => shell.showItemInFolder(f));
@@ -192,6 +219,7 @@ function create() {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   if (DEV) win.webContents.on('before-input-event', (_e, i) => { if (i.key === 'F12' && i.type === 'keyDown') win?.webContents.toggleDevTools(); });
   win.on('close', (e) => {
+    if (batching && dialog.showMessageBoxSync(win!, { type: 'question', buttons: ['Ở lại', 'Thoát'], defaultId: 0, cancelId: 0, message: 'Đang làm phụ đề cả thư mục.', detail: 'Thoát thì dừng lại. Tập đã xong vẫn còn, lần sau chọn lại thư mục để làm tiếp.' }) === 0) return e.preventDefault();
     if (!dirty) return;
     const r = dialog.showMessageBoxSync(win!, {
       type: 'question', buttons: ['Ở lại', 'Thoát không lưu'], defaultId: 0, cancelId: 0,

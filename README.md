@@ -4,7 +4,7 @@ App desktop Windows để chèn, dịch, căn giờ phụ đề và thêm thuy�
 
 ## Cài và chạy
 
-- **Dùng luôn:** mở `release/PhuDe-Studio-Setup-1.5.1.exe`. File chưa có chữ ký số nên Windows SmartScreen có thể hỏi; chọn *More info*, rồi *Run anyway*.
+- **Dùng luôn (Windows 64 bit):** vào [trang Releases](https://github.com/RyanTran-825/phude-studio/releases/latest), tải file `PhuDe-Studio-Setup-....exe` rồi mở để cài. File chưa có chữ ký số nên Windows SmartScreen có thể hỏi; chọn *More info*, rồi *Run anyway*.
 - **Chạy từ mã nguồn** (cần Node.js 22 trở lên):
 
   ```bash
@@ -57,6 +57,10 @@ App desktop Windows để chèn, dịch, căn giờ phụ đề và thêm thuy�
 | Giọng đọc | Microsoft Edge Read Aloud | Không chính thức; Microsoft có thể thay đổi bất cứ lúc nào. Chưa có quy định rõ về dùng thương mại |
 | Giọng đọc | Google TTS | Dự phòng, giọng máy hơn |
 
+### Cả thư mục
+
+Nút **Cả thư mục** làm lần lượt mọi video trong một thư mục (kể cả thư mục con): lấy file .srt cùng tên hoặc phụ đề trong video, không có thì nghe từ âm thanh, rồi dịch và lưu. Cạnh mỗi video có `.vi.srt` để xem ngay và `.phude` để mở lại sửa. Dừng giữa chừng thì lần sau chọn lại thư mục để làm tiếp. Mức *Vừa làm vừa dùng máy* chạy ở ưu tiên thấp nhất và ít luồng hơn.
+
 Chỉ chữ phụ đề được gửi đi. Video và âm thanh luôn ở trên máy, kể cả khi tạo phụ đề từ âm thanh.
 
 ### Mô hình nghe
@@ -80,7 +84,7 @@ Mô hình tiếng Việt không nghe ra dấu câu và tên riêng: app tự ch�
 src/core/     Logic thuần, có test: đọc SRT, căn giờ, ngắt câu, ghép bản dịch, đoán độ lệch, xếp giọng đọc, vẽ chữ
 src/ui/       Giao diện React
 electron/     Phần nền: ffmpeg, dịch, giọng đọc, nghe tiếng nói (asr.ts, asr-worker.ts), xuất video
-tests/        core.test.ts (npm test); e2e.mjs, formats.mjs và asr.mjs chạy app thật
+tests/        core.test.ts (npm test); e2e.mjs, formats.mjs, asr.mjs và batch.mjs chạy app thật
 ```
 
 `src/core/draw.ts` là hàm vẽ phụ đề duy nhất, dùng chung cho xem trước và xuất, nên hai bên luôn giống nhau.
