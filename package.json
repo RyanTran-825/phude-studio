@@ -1,0 +1,95 @@
+{
+  "name": "phude-studio",
+  "productName": "PhuDe Studio",
+  "version": "1.1.0",
+  "description": "Chèn, dịch, căn chỉnh phụ đề và thuyết minh AI cho video",
+  "author": "RyanTran-825",
+  "license": "MIT",
+  "private": true,
+  "main": "dist-electron/main.cjs",
+  "dependencies": {},
+  "devDependencies": {
+    "@ffprobe-installer/ffprobe": "^2.1.2",
+    "@fontsource/anton": "^6.0.1",
+    "@fontsource/baloo-2": "^6.0.1",
+    "@fontsource/bangers": "^6.0.1",
+    "@fontsource/be-vietnam-pro": "^6.0.1",
+    "@fontsource/jetbrains-mono": "^6.0.1",
+    "@fontsource/lora": "^6.0.1",
+    "@fontsource/oswald": "^6.0.1",
+    "@fontsource/roboto-condensed": "^6.0.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "ffmpeg-static": "^5.3.0",
+    "msedge-tts": "^2.1.1",
+    "playwright-core": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "zustand": "^5.1.1"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "tsc && vite build && node scripts/build-electron.mjs",
+    "start": "npm run build && electron .",
+    "test": "vitest run tests/core.test.ts",
+    "test:e2e": "npm run build && node tests/e2e.mjs",
+    "dist": "npm run build && node scripts/fetch-win-bin.mjs && electron-builder --win"
+  },
+  "build": {
+    "appId": "com.ryantran.phudestudio",
+    "productName": "PhuDe Studio",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "build/icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/bin",
+        "to": "bin"
+      }
+    ],
+    "electronLanguages": [
+      "vi",
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "PhuDe-Studio-Setup-${version}.${ext}",
+      "createDesktopShortcut": true
+    },
+    "fileAssociations": [
+      {
+        "ext": "phude",
+        "name": "Dự án PhuDe Studio"
+      }
+    ],
+    "publish": null
+  }
+}

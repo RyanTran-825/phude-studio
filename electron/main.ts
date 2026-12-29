@@ -1,0 +1,202 @@
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, shell } from 'electron';
+import { createReadStream, promises as fs } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
+import path from 'node:path';
+import { analyzeAudio, Cancelled, probe, run, running } from './ff';
+import { translate, TranslateReq } from './translate';
+import { cachedClips, listVoices, synthesize, TtsItem } from './tts';
+import { buildDubTrack, detectEncoders, ExportJob, runExport } from './export';
+
+const DEV = process.env.VITE_DEV_SERVER_URL;
+protocol.registerSchemesAsPrivileged([{ scheme: 'media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
+
+let win: BrowserWindow | null = null;
+let dirty = false;
+/** Chỉ những file người dùng đã mở (hoặc app tạo ra) mới được đọc qua media:// */
+const allowed = new Set<string>();
+const jobs = new Map<string, AbortController>();
+const data = (...p: string[]) => path.join(app.getPath('userData'), ...p);
+const send = (ch: string, ...a: unknown[]) => win && !win.isDestroyed() && win.webContents.send(ch, ...a);
+
+const MIME: Record<string, string> = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/mp4', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.wav': 'audio/wav' };
+
+async function serve(req: Request): Promise<Response> {
+  const file = decodeURIComponent(new URL(req.url).pathname.slice(1));
+  if (!allowed.has(file)) return new Response('', { status: 403 });
+  const st = await fs.stat(file).catch(() => null);
+  if (!st) return new Response('', { status: 404 });
+  const m = /bytes=(\d*)-(\d*)/.exec(req.headers.get('range') ?? '');
+  const start = m?.[1] ? +m[1] : m?.[2] ? Math.max(0, st.size - +m[2]) : 0;
+  const end = m?.[1] && m[2] ? Math.min(+m[2], st.size - 1) : st.size - 1;
+  if (start >= st.size) return new Response('', { status: 416, headers: { 'Content-Range': `bytes */${st.size}` } });
+  const stream = createReadStream(file, { start, end, highWaterMark: 512 * 1024 });
+  stream.on('error', () => {});
+  return new Response(Readable.toWeb(stream) as any, {
+    status: m ? 206 : 200,
+    headers: {
+      'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'video/mp4', 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*',
+      'Content-Length': String(end - start + 1), ...(m ? { 'Content-Range': `bytes ${start}-${end}/${st.size}` } : {}),
+    },
+  });
+}
+
+/** Mọi lệnh trả {ok, value} hoặc {ok:false, error} để thông báo lỗi tới giao diện nguyên văn. */
+function handle(name: string, fn: (...a: any[]) => unknown) {
+  ipcMain.handle(name, async (_e, ...a) => {
+    try { return { ok: true, value: await fn(...a) }; } catch (e: any) {
+      return { ok: false, cancelled: e instanceof Cancelled || e?.name === 'AbortError', error: e?.message ?? String(e) };
+    }
+  });
+}
+async function job<T>(id: string, fn: (s: AbortSignal) => Promise<T>): Promise<T> {
+  jobs.get(id)?.abort();
+  const c = new AbortController();
+  jobs.set(id, c);
+  try { return await fn(c.signal); } finally { if (jobs.get(id) === c) jobs.delete(id); }
+}
+
+function decode(b: Buffer): string {
+  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
+  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('windows-1258').decode(b); }
+}
+
+const VIDEO = ['mp4', 'mkv', 'mov', 'webm', 'avi', 'm4v', 'ts', 'm2ts', 'flv', 'wmv', 'mpg', 'mpeg', '3gp'];
+const FILTERS = {
+  video: [{ name: 'Video', extensions: VIDEO }, { name: 'Tất cả', extensions: ['*'] }],
+  sub: [{ name: 'Phụ đề', extensions: ['srt', 'vtt', 'ass', 'ssa', 'txt'] }],
+  project: [{ name: 'Dự án PhuDe Studio', extensions: ['phude'] }],
+  srt: [{ name: 'SubRip', extensions: ['srt'] }],
+  mp4: [{ name: 'MP4', extensions: ['mp4'] }],
+  mkv: [{ name: 'Matroska', extensions: ['mkv'] }],
+  wav: [{ name: 'WAV', extensions: ['wav'] }],
+};
+
+handle('pick', async (kind: keyof typeof FILTERS) => {
+  const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: FILTERS[kind] });
+  return r.canceled ? null : r.filePaths[0];
+});
+handle('pickSave', async (kind: keyof typeof FILTERS, name: string) => {
+  const r = await dialog.showSaveDialog(win!, { defaultPath: name, filters: FILTERS[kind] });
+  return r.canceled ? null : r.filePath;
+});
+handle('readText', async (f: string) => {
+  if ((await fs.stat(f)).size > 30e6) throw new Error('File phụ đề lớn bất thường (trên 30 MB).');
+  return decode(await fs.readFile(f));
+});
+handle('writeText', async (f: string, text: string) => {
+  // Ghi ra file tạm rồi đổi tên, để mất điện giữa chừng không hỏng dự án cũ
+  await fs.writeFile(f + '.tmp', text, 'utf8');
+  await fs.rename(f + '.tmp', f);
+});
+handle('autosave', async (text: string | null) => (text == null ? fs.rm(data('autosave.json'), { force: true }) : fs.writeFile(data('autosave.json'), text)));
+handle('readAutosave', async () => fs.readFile(data('autosave.json'), 'utf8').catch(() => null));
+handle('setDirty', (d: boolean) => { dirty = d; });
+handle('openVideo', async (f: string) => {
+  if (!(await fs.stat(f).catch(() => null))) throw new Error(`Không tìm thấy video: ${f}`);
+  const info = await probe(f);
+  allowed.add(f);
+  return info;
+});
+handle('analyze', (f: string, d: number) => job('analyze', (s) => analyzeAudio(f, d, s)));
+handle('extractSub', async (f: string, i: number) => run(['-v', 'error', '-i', f, '-map', `0:s:${i}`, '-f', 'srt', '-']));
+handle('proxy', (v: { path: string; size: number; duration: number }) => job('proxy', async (signal) => {
+  await fs.mkdir(data('proxy'), { recursive: true });
+  const out = data('proxy', createHash('sha1').update(v.path + v.size).digest('hex') + '.mp4');
+  if (!(await fs.stat(out).catch(() => null))) {
+    const tmp = out.replace('.mp4', '.part.mp4');
+    await run(['-v', 'error', '-y', '-progress', 'pipe:1', '-i', v.path, '-map', '0:v:0', '-map', '0:a:0?', '-vf', "scale=-2:'min(720,ih)',format=yuv420p",
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '24', '-g', '48', '-c:a', 'aac', '-ac', '2', '-movflags', '+faststart', tmp], {
+      signal, onOut: (b) => { const m = /out_time_us=(\d+)/.exec(b.toString()); if (m) send('progress', 'proxy', 'Tạo bản xem trước', +m[1] / 1000 / v.duration); },
+    });
+    await fs.rename(tmp, out);
+  }
+  allowed.add(out);
+  return out;
+}));
+
+const keyFile = () => data('gemini.key');
+const readKey = async () => { const b = await fs.readFile(keyFile()).catch(() => null); if (!b) return ''; try { return safeStorage.decryptString(b); } catch { return ''; } };
+handle('hasKey', async () => !!(await readKey()));
+handle('setKey', async (k: string) => {
+  if (!k) return fs.rm(keyFile(), { force: true });
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Máy này không mã hóa được key nên không lưu.');
+  await fs.writeFile(keyFile(), safeStorage.encryptString(k));
+});
+handle('translate', (req: TranslateReq) => job('translate', async (s) => translate(req, await readKey(), s, (at, t) => send('translated', at, t))));
+handle('tts', (items: TtsItem[]) => job('tts', (s) => synthesize(items, data('voices'), s,
+  (c) => { allowed.add(c.file); send('clip', c); }, (k, m) => send('clipFail', k, m))));
+handle('cachedClips', async (keys: string[]) => { const c = await cachedClips(keys, data('voices')); c.forEach((x) => allowed.add(x.file)); return c; });
+handle('voices', listVoices);
+handle('cancel', (id: string) => jobs.get(id)?.abort());
+
+const tmpDirs = new Map<string, string>();
+handle('exportBegin', async () => {
+  const d = await fs.mkdtemp(path.join(app.getPath('temp'), 'phude-'));
+  const id = path.basename(d);
+  tmpDirs.set(id, d);
+  return id;
+});
+handle('exportFrame', (id: string, name: string, png: Uint8Array) => {
+  if (!/^\d+\.png$/.test(name)) throw new Error('Tên khung không hợp lệ');
+  return fs.writeFile(path.join(tmpDirs.get(id)!, name), png);
+});
+handle('exportEnd', async (id: string) => {
+  const d = tmpDirs.get(id);
+  if (d) await fs.rm(d, { recursive: true, force: true });
+  tmpDirs.delete(id);
+});
+handle('exportRun', (id: string, j: ExportJob) => job('export', (s) => runExport(j, tmpDirs.get(id)!, s, (stage, p) => { send('progress', 'export', stage, p); win?.setProgressBar(p); })
+  .finally(() => win?.setProgressBar(-1))));
+handle('exportDub', (id: string, dub: any, duration: number, out: string) => job('export', (s) =>
+  buildDubTrack(dub, duration, out, tmpDirs.get(id)!, s, (p) => send('progress', 'export', 'Ghép giọng đọc', p))));
+let encoders: Promise<string[]> | null = null;
+handle('encoders', () => (encoders ??= detectEncoders()));
+handle('reveal', (f: string) => shell.showItemInFolder(f));
+
+async function cleanup() {
+  const old = Date.now() - 14 * 864e5;
+  for (const dir of ['proxy', 'voices'])
+    for (const f of await fs.readdir(data(dir)).catch(() => [] as string[])) {
+      const st = await fs.stat(data(dir, f)).catch(() => null);
+      if (st && st.mtimeMs < (dir === 'voices' ? old - 60 * 864e5 : old)) await fs.rm(data(dir, f), { force: true }).catch(() => {});
+    }
+}
+
+function create() {
+  win = new BrowserWindow({
+    width: 1440, height: 900, minWidth: 1080, minHeight: 680, backgroundColor: '#26303d', show: false, title: 'PhuDe Studio',
+    icon: path.join(__dirname, '../build/icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false, spellcheck: false },
+  });
+  Menu.setApplicationMenu(null);
+  win.once('ready-to-show', () => win?.show());
+  win.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith('https://')) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  if (DEV) win.webContents.on('before-input-event', (_e, i) => { if (i.key === 'F12' && i.type === 'keyDown') win?.webContents.toggleDevTools(); });
+  win.on('close', (e) => {
+    if (!dirty) return;
+    const r = dialog.showMessageBoxSync(win!, {
+      type: 'question', buttons: ['Ở lại', 'Thoát không lưu'], defaultId: 0, cancelId: 0,
+      message: 'Dự án có thay đổi chưa lưu.', detail: 'Bản nháp vẫn được giữ lại và có thể khôi phục ở lần mở sau.',
+    });
+    if (r === 0) e.preventDefault();
+  });
+  win.on('closed', () => { win = null; });
+  if (DEV) win.loadURL(DEV); else win.loadFile(path.join(__dirname, '../dist/index.html'));
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
+  app.whenReady().then(() => {
+    protocol.handle('media', serve);
+    session.defaultSession.setPermissionRequestHandler((_w, p, cb) => cb((p as string) === 'local-fonts'));
+    session.defaultSession.setPermissionCheckHandler((_w, p) => (p as string) === 'local-fonts');
+    create();
+    cleanup();
+  });
+  app.on('window-all-closed', () => app.quit());
+  app.on('before-quit', () => { for (const p of running) p.kill('SIGKILL'); });
+}
