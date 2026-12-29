@@ -4,7 +4,7 @@ App desktop Windows để chèn, dịch, căn giờ phụ đề và thêm thuy�
 
 ## Cài và chạy
 
-- **Dùng luôn:** mở `release/PhuDe-Studio-Setup-1.1.0.exe`. File chưa có chữ ký số nên Windows SmartScreen có thể hỏi; chọn *More info*, rồi *Run anyway*.
+- **Dùng luôn:** mở `release/PhuDe-Studio-Setup-1.5.1.exe`. File chưa có chữ ký số nên Windows SmartScreen có thể hỏi; chọn *More info*, rồi *Run anyway*.
 - **Chạy từ mã nguồn** (cần Node.js 22 trở lên):
 
   ```bash
@@ -17,9 +17,11 @@ App desktop Windows để chèn, dịch, căn giờ phụ đề và thêm thuy�
 ## Làm một video
 
 1. **Mở video**, rồi mở **Phụ đề gốc** (SRT, VTT, ASS; kéo thả cũng được).
+   Video dùng nhiều file phụ đề (CD1, CD2...): chọn hết các file cùng lúc, hoặc mở thêm rồi chọn *Nối tiếp phía sau*. App xếp theo số trong tên file và dò tiếng nói để đặt từng phần; chỉnh lại ở thẻ **Căn giờ**.
+   Video không có file phụ đề: thẻ **Dịch**, mục *Tạo phụ đề gốc từ âm thanh*, chọn tiếng nói trong video rồi bấm nghe. Câu nào có từ nghe chưa rõ sẽ mang nhãn "nghe lại" trong danh sách.
 2. Phụ đề lệch: thẻ **Căn giờ**, bấm *Tìm độ lệch*, hoặc dời tay, hoặc kéo giãn theo hai mốc.
-3. Bản dịch: thẻ **Dịch** để dịch tự động, hoặc bấm **Bản dịch** để mở file dịch sẵn. Giờ được lấy theo câu gốc.
-4. Câu dịch quá dài: chọn câu, đặt con trỏ tại chỗ muốn ngắt, bấm *Ngắt câu* (`Ctrl + Enter`), rồi kéo ranh giới giữa các phần.
+3. Bản dịch: thẻ **Dịch** để dịch tự động, hoặc bấm **Bản dịch** để mở file dịch sẵn. App ghép các dòng gốc thành câu trọn vẹn, dịch cả câu, rồi ngắt lại ở chỗ nghỉ tự nhiên, mỗi lần hiện tối đa hai dòng.
+4. Muốn tự ngắt: chọn câu, đặt con trỏ tại chỗ muốn ngắt, bấm *Ngắt câu* (`Ctrl + Enter`), rồi kéo ranh giới giữa các phần.
 5. Thẻ **Kiểu chữ** để chỉnh phông, màu, viền, nền, khoảng cách, vị trí. Có thể kéo thẳng phụ đề trên hình.
 6. Thẻ **Thuyết minh** để tạo giọng đọc.
 7. **Xuất video.**
@@ -55,15 +57,30 @@ App desktop Windows để chèn, dịch, căn giờ phụ đề và thêm thuy�
 | Giọng đọc | Microsoft Edge Read Aloud | Không chính thức; Microsoft có thể thay đổi bất cứ lúc nào. Chưa có quy định rõ về dùng thương mại |
 | Giọng đọc | Google TTS | Dự phòng, giọng máy hơn |
 
-Chỉ chữ phụ đề được gửi đi. Video và âm thanh luôn ở trên máy.
+Chỉ chữ phụ đề được gửi đi. Video và âm thanh luôn ở trên máy, kể cả khi tạo phụ đề từ âm thanh.
+
+### Mô hình nghe
+
+Tải một lần trong app, sau đó dùng không cần mạng.
+
+| Tiếng | Mô hình | Tải về | Trên ổ đĩa |
+|---|---|---|---|
+| Anh và các tiếng châu Âu | NVIDIA Parakeet TDT 0.6B v3 | 488 MB | 672 MB |
+| Anh, nghe kỹ (lượt hai) | Cohere Transcribe 2B | 1,7 GB | 2,9 GB |
+| Việt | Zipformer tiếng Việt | 60 MB | 77 MB |
+| Trung, Nhật, Hàn, Thái và một số tiếng khác | Qwen3-ASR 0.6B | 879 MB | 990 MB |
+
+Tiếng Anh mặc định nghe hai lượt: Parakeet cho giờ từng từ và bản nháp, Cohere nghe lại cho chuẩn chữ, rồi `src/core/merge.ts` ghép hai bản. Chỗ hai bản khác nhau mang nhãn "nghe lại". Lượt hai cần khoảng 4 GB RAM trống.
+
+Mô hình tiếng Việt không nghe ra dấu câu và tên riêng: app tự chấm câu ở chỗ nghỉ dài, tên riêng cần viết hoa lại. Qwen không cho biết giờ từng từ và độ chắc chắn, nên giờ câu là ước lượng theo khoảng lặng và không có nhãn "nghe lại".
 
 ## Cấu trúc
 
 ```
 src/core/     Logic thuần, có test: đọc SRT, căn giờ, ngắt câu, ghép bản dịch, đoán độ lệch, xếp giọng đọc, vẽ chữ
 src/ui/       Giao diện React
-electron/     Phần nền: ffmpeg, dịch, giọng đọc, xuất video
-tests/        core.test.ts (npm test); e2e.mjs và formats.mjs chạy app thật
+electron/     Phần nền: ffmpeg, dịch, giọng đọc, nghe tiếng nói (asr.ts, asr-worker.ts), xuất video
+tests/        core.test.ts (npm test); e2e.mjs, formats.mjs và asr.mjs chạy app thật
 ```
 
 `src/core/draw.ts` là hàm vẽ phụ đề duy nhất, dùng chung cho xem trước và xuất, nên hai bên luôn giống nhau.
@@ -74,4 +91,4 @@ Linh vật của app, cùng hình với Dino ở portfolio. Dino chạy theo v�
 
 ## Giấy phép
 
-Mã nguồn: MIT. Bộ cài kèm `ffmpeg.exe` và `ffprobe.exe` (GPL), chạy như chương trình riêng.
+Mã nguồn: MIT. Bộ cài kèm `ffmpeg.exe` và `ffprobe.exe` (GPL), chạy như chương trình riêng, cùng sherpa-onnx (Apache 2.0), ONNX Runtime và Silero VAD (MIT). Mô hình tải thêm: Parakeet TDT 0.6B v3 của NVIDIA (CC BY 4.0), Cohere Transcribe (Apache 2.0), Zipformer tiếng Việt của zzasdf và Qwen3-ASR của Alibaba (Apache 2.0).

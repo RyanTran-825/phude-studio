@@ -1,8 +1,10 @@
-import { Cue, StyleSet, TextStyle } from './types';
+import { Cue, FitOptions, StyleSet, TextStyle } from './types';
+import { breakLines, splitText } from './fit';
 import { activeAt } from './timing';
 
 /** Một hàm vẽ duy nhất cho cả khung xem trước lẫn video xuất ra, nên hai bên luôn giống nhau. */
-export interface Block { text: string; style: TextStyle }
+export interface Block { texts: string[]; style: TextStyle }
+export type LineRule = Pick<FitOptions, 'maxLine' | 'maxLines'>;
 export interface Box { x: number; y: number; w: number; h: number }
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -16,54 +18,38 @@ export const fontOf = (s: TextStyle, px: number) =>
 
 export function blocksAt(src: Cue[], dst: Cue[], style: StyleSet, t: number): Block[] {
   const pick = (list: Cue[], s: TextStyle): Block[] => {
-    const text = activeAt(list, t).map((c) => c.text).join('\n').trim();
-    return text ? [{ text, style: s }] : [];
+    const texts = activeAt(list, t).map((c) => c.text.trim()).filter(Boolean);
+    return texts.length ? [{ texts, style: s }] : [];
   };
   const s = style.show === 'dst' ? [] : pick(src, style.show === 'src' ? style.dst : style.src);
   const d = style.show === 'src' ? [] : pick(dst, style.dst);
   return style.srcPosition === 'above' ? [...s, ...d] : [...d, ...s];
 }
 
-function wrap(ctx: Ctx, text: string, max: number): string[] {
-  const out: string[] = [];
-  for (const raw of text.split('\n')) {
-    const spaced = raw.includes(' ');
-    const words = spaced ? raw.split(/ +/) : [...raw];
-    const glue = spaced ? ' ' : '';
-    const fit = (limit: number) => {
-      const lines: string[] = [];
-      let line = '';
-      for (const w of words) {
-        const next = line ? line + glue + w : w;
-        if (line && ctx.measureText(next).width > limit) { lines.push(line); line = w; } else line = next;
-      }
-      return [...lines, line];
-    };
-    let lines = fit(max);
-    if (lines.length > 1) {
-      // Thu hẹp dần để các dòng cân nhau, tránh dòng cuối lẻ một chữ
-      let lo = max / lines.length, hi = max;
-      for (let k = 0; k < 8; k++) {
-        const mid = (lo + hi) / 2, l = fit(mid);
-        if (l.length > lines.length || l.some((x) => ctx.measureText(x).width > mid + 0.5)) lo = mid; else hi = mid;
-      }
-      lines = fit(hi);
-    }
-    out.push(...lines);
-  }
-  return out;
+/** Xếp dòng cho từng câu; chữ to quá khung thì thu nhỏ vừa đủ, không tràn thêm dòng. */
+function layout(ctx: Ctx, texts: string[], s: TextStyle, k: number, max: number, rule: LineRule) {
+  const measure = (lines: string[]) => Math.max(...lines.map((l) => ctx.measureText(l).width));
+  let px = s.fontSize * k;
+  const lines = texts.flatMap((raw) => {
+    const t = s.uppercase ? raw.toLocaleUpperCase('vi') : raw;
+    ctx.font = fontOf(s, px);
+    const own = breakLines(t, rule);
+    return own.length < rule.maxLines && measure(own) > max ? splitText(t, rule.maxLines) : own;
+  });
+  const wide = measure(lines);
+  if (wide > max) px *= Math.max(0.45, max / wide);
+  ctx.font = fontOf(s, px);
+  return { px, lines };
 }
 
 /** Vẽ (hoặc chỉ đo khi dry = true) các khối phụ đề lên khung W×H. Trả về vùng bao quanh. */
-export function drawBlocks(ctx: Ctx, blocks: Block[], style: StyleSet, W: number, H: number, dry = false): Box | null {
+export function drawBlocks(ctx: Ctx, blocks: Block[], style: StyleSet, W: number, H: number, rule: LineRule, dry = false): Box | null {
   if (!blocks.length) return null;
   const k = Math.min(W, H) / 1080;
   const maxW = W * style.maxWidth;
-  const laid = blocks.map(({ text, style: s }) => {
-    const px = s.fontSize * k;
-    ctx.font = fontOf(s, px);
+  const laid = blocks.map(({ texts, style: s }) => {
     ctx.letterSpacing = `${s.letterSpacing * k}px`;
-    const lines = wrap(ctx, s.uppercase ? text.toLocaleUpperCase('vi') : text, maxW);
+    const { px, lines } = layout(ctx, texts, s, k, maxW, rule);
     const widths = lines.map((l) => ctx.measureText(l).width - s.letterSpacing * k);
     const lh = px * s.lineHeight;
     const padY = s.bgMode === 'none' ? 0 : s.bgPadY * k;
@@ -145,7 +131,7 @@ export function segments(src: Cue[], dst: Cue[], style: StyleSet, duration: numb
   const out: Segment[] = [];
   for (let i = 0; i + 1 < pts.length; i++) {
     const blocks = blocksAt(src, dst, style, pts[i]);
-    const key = JSON.stringify(blocks.map((b) => [b.text, b.style === style.dst]));
+    const key = JSON.stringify(blocks.map((b) => [b.texts, b.style === style.dst]));
     const last = out[out.length - 1];
     if (last && last.key === key) last.end = pts[i + 1];
     else out.push({ start: pts[i], end: pts[i + 1], blocks, key });

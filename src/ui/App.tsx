@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { clock, dismiss, edit, get, offerRecovery, openProject, openSource, openTranslation, openVideo, patchCue, projectName, redo, removeCue, saveProject, set, Tab, undo, useApp } from './store';
 import { splitDst } from '../core/fit';
-import { call } from './native';
 import { Icon } from './bits';
 import { DinoBrand } from './Dino';
+import { JobStrip } from './Jobs';
 import { Player } from './Player';
 import { CueList } from './CueList';
 import { Timeline } from './Timeline';
@@ -34,8 +34,14 @@ async function drop(files: File[]) {
   const [vid] = paths.filter((p) => !subs.includes(p));
   if (vid) await Promise.race([openVideo(vid), new Promise((r) => setTimeout(r, 1500))]);
   if (!subs.length) return;
-  if (!get().src.length) { await openSource(subs[0]); if (subs[1]) await openTranslation(subs[1]); return; }
-  set({ ask: { title: 'File phụ đề này là gì?', options: [{ label: 'Phụ đề gốc', run: () => openSource(subs[0]) }, { label: 'Bản dịch', primary: true, run: () => openTranslation(subs[0]) }] } });
+  if (subs.length === 1) {
+    if (!get().src.length) return openSource(subs[0]);
+    return set({ ask: { title: 'File phụ đề này là gì?', options: [{ label: 'Phụ đề gốc', run: () => openSource(subs[0]) }, { label: 'Bản dịch', primary: true, run: () => openTranslation(subs[0]) }] } });
+  }
+  set({ ask: { title: `${subs.length} file phụ đề này là gì?`, body: 'Các phần của cùng một video sẽ được nối lại theo số trong tên file và tự đặt đúng chỗ.', options: [
+    ...(subs.length === 2 && !get().src.length ? [{ label: 'Một gốc, một bản dịch', run: async () => { const [a, b] = subs; await openSource(a); await openTranslation(b); } }] : []),
+    ...(get().src.length ? [{ label: 'Các phần của bản dịch', run: () => openTranslation(subs) }] : []),
+    { label: 'Các phần của phụ đề gốc', primary: true, run: () => openSource(subs) }] } });
 }
 
 function keys(e: KeyboardEvent) {
@@ -66,7 +72,7 @@ function keys(e: KeyboardEvent) {
 }
 
 export function App() {
-  const tab = useApp((s) => s.tab), busy = useApp((s) => s.busy), toasts = useApp((s) => s.toasts), exporting = useApp((s) => s.exporting);
+  const tab = useApp((s) => s.tab), toasts = useApp((s) => s.toasts), exporting = useApp((s) => s.exporting);
   const canUndo = useApp((s) => s.canUndo), canRedo = useApp((s) => s.canRedo), video = useApp((s) => s.video), dirty = useApp((s) => s.dirty);
   useApp((s) => s.file);
   useEffect(() => {
@@ -76,23 +82,22 @@ export function App() {
     offerRecovery();
     return () => { removeEventListener('keydown', keys); removeEventListener('dragover', over); removeEventListener('drop', dropped); };
   }, []);
-  const jobs = Object.values(busy).filter((b) => b.job !== 'export');
   return (
     <div className="app">
       <header className="top">
         <DinoBrand />
         <button onClick={() => openVideo()}>Mở video</button>
-        <button className="tint-src" onClick={() => openSource()}>Phụ đề gốc</button>
-        <button className="tint-dst" onClick={() => openTranslation()}>Bản dịch</button>
+        <button className="tint-src" title="Chọn được nhiều file cùng lúc nếu phụ đề chia phần" onClick={() => openSource()}>Phụ đề gốc</button>
+        <button className="tint-dst" title="Chọn được nhiều file cùng lúc nếu bản dịch chia phần" onClick={() => openTranslation()}>Bản dịch</button>
         <i className="bar" />
         <button onClick={() => openProject()}>Mở dự án</button>
         <button onClick={() => saveProject()} title="Ctrl + S">Lưu dự án</button>
         <button className="icon" title="Hoàn tác (Ctrl + Z)" disabled={!canUndo} onClick={undo}><Icon n="undo" /></button>
         <button className="icon" title="Làm lại (Ctrl + Y)" disabled={!canRedo} onClick={redo}><Icon n="redo" /></button>
         <span className="name">{projectName()}{dirty ? ' (chưa lưu)' : ''}</span>
-        {jobs.map((b) => <span key={b.job} className="job" role="status">{b.label}{b.p != null && <progress value={b.p} max={1} />}<button className="icon" aria-label="Dừng" title="Dừng" onClick={() => call('cancel', b.job)}><Icon n="x" /></button></span>)}
         <button className="primary" disabled={!video} title="Ctrl + E" onClick={() => set({ exporting: true })}>Xuất video</button>
       </header>
+      <JobStrip />
       <main>
         <CueList />
         <Player />

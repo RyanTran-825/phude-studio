@@ -14,7 +14,7 @@ export const useSlots = () => {
 
 export function Player() {
   const video = useApp((s) => s.video), playSrc = useApp((s) => s.playSrc);
-  const src = useApp((s) => s.src), dst = useApp((s) => s.dst), style = useApp((s) => s.style), dub = useApp((s) => s.dub);
+  const src = useApp((s) => s.src), dst = useApp((s) => s.dst), style = useApp((s) => s.style), fit = useApp((s) => s.fit), dub = useApp((s) => s.dub);
   const slots = useSlots();
   const vid = useRef<HTMLVideoElement>(null), canvas = useRef<HTMLCanvasElement>(null), stage = useRef<HTMLDivElement>(null);
   const label = useRef<HTMLSpanElement>(null);
@@ -47,10 +47,10 @@ export function Player() {
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     const ctx = c.getContext('2d')!;
     ctx.clearRect(0, 0, W, H);
-    const b = drawBlocks(ctx, blocksAt(src, dst, style, clock.t), style, W, H);
+    const b = drawBlocks(ctx, blocksAt(src, dst, style, clock.t), style, W, H, fit);
     box.current = b && { x: b.x / dpr, y: b.y / dpr, w: b.w / dpr, h: b.h / dpr };
   };
-  useEffect(() => { paint.current(); }, [src, dst, style, size, fontTick]);
+  useEffect(() => { paint.current(); }, [src, dst, style, fit, size, fontTick]);
   useEffect(() => { const f = () => paint.current(); clock.listeners.add(f); return () => { clock.listeners.delete(f); }; }, []);
   useEffect(() => {
     // Phông đóng gói sẵn chia nhỏ theo bảng chữ, phải nạp đủ phần tiếng Việt trước khi vẽ lên canvas

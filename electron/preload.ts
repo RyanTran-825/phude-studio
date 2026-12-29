@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
-const EVENTS = ['progress', 'translated', 'clip', 'clipFail'];
+const EVENTS = ['progress', 'translated', 'clip', 'clipFail', 'heard'];
 contextBridge.exposeInMainWorld('native', {
   call: (name: string, ...a: unknown[]) => ipcRenderer.invoke(name, ...a),
   on: (ch: string, cb: (...a: any[]) => void) => {

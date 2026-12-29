@@ -15,7 +15,7 @@ type Mode = 'burn' | 'soft' | 'none';
 
 /** Vẽ từng hình phụ đề bằng đúng hàm của khung xem trước, cắt sát vùng chữ rồi gửi cho ffmpeg ghép. */
 async function renderFrames(id: string, stop: () => boolean) {
-  const { src, dst, style, video } = get();
+  const { src, dst, style, fit, video } = get();
   const W = video!.width, H = video!.height;
   const chars = [...new Set([...src, ...dst].map((c) => c.text + c.text.toLocaleUpperCase('vi')).join(''))].join('');
   await Promise.all([style.dst, style.src].map((s) => document.fonts.load(fontOf(s, 40), chars)));
@@ -26,7 +26,7 @@ async function renderFrames(id: string, stop: () => boolean) {
   for (const s of segs) {
     if (seen.has(s.key)) continue;
     seen.set(s.key, '');
-    const b = drawBlocks(probe, s.blocks, style, W, H, true);
+    const b = drawBlocks(probe, s.blocks, style, W, H, fit, true);
     if (b) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
   }
   if (x1 <= x0) throw new Error('Không có câu phụ đề nào để in lên video. Kiểm tra mục "Hiện trên video" trong thẻ Kiểu chữ.');
@@ -39,7 +39,7 @@ async function renderFrames(id: string, stop: () => boolean) {
     if (seen.get(s.key)) continue;
     if (stop()) return null;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); g.translate(-x, -y);
-    drawBlocks(g, s.blocks, style, W, H);
+    drawBlocks(g, s.blocks, style, W, H, fit);
     const name = `${n++}.png`;
     await call('exportFrame', id, name, new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer()));
     seen.set(s.key, name);
@@ -49,7 +49,7 @@ async function renderFrames(id: string, stop: () => boolean) {
 }
 
 export function ExportDialog() {
-  const video = useApp((s) => s.video)!, src = useApp((s) => s.src), dst = useApp((s) => s.dst), dub = useApp((s) => s.dub), style = useApp((s) => s.style), busy = useApp((s) => s.busy.export);
+  const video = useApp((s) => s.video)!, src = useApp((s) => s.src), dst = useApp((s) => s.dst), dub = useApp((s) => s.dub), style = useApp((s) => s.style), fit = useApp((s) => s.fit), busy = useApp((s) => s.busy.export);
   const slots = useSlots();
   const has = src.length + dst.length > 0;
   const [mode, setMode] = useState<Mode>(has ? 'burn' : 'none');
@@ -79,8 +79,8 @@ export function ExportDialog() {
       const lang = (code: string) => LANGS.find((l) => l[0] === code)?.[2] ?? 'und';
       let to = 'vi'; try { to = localStorage.getItem('to') ?? 'vi'; } catch { /* mặc định */ }
       const subs = [
-        ...(dst.length && style.show !== 'src' ? [{ srt: toSrt(dst), lang: lang(to), title: 'Bản dịch' }] : []),
-        ...(src.length && style.show !== 'dst' ? [{ srt: toSrt(src), lang: 'und', title: 'Bản gốc' }] : []),
+        ...(dst.length && style.show !== 'src' ? [{ srt: toSrt(dst, fit), lang: lang(to), title: 'Bản dịch' }] : []),
+        ...(src.length && style.show !== 'dst' ? [{ srt: toSrt(src, fit), lang: 'und', title: 'Bản gốc' }] : []),
       ];
       if (mode === 'soft' && !subs.length) throw new Error('Không có phụ đề để nhúng.');
       const art = mode === 'burn' ? await renderFrames(id, () => stopped.current) : null;
@@ -131,7 +131,7 @@ export function ExportDialog() {
           <Group title="Loại file"><Seg label="Loại file" value={box} onChange={setBox} options={[['mp4', 'MP4'], ['mkv', 'MKV']]} /></Group>
           <footer>
             <span className="muted">Chỉ lấy file:</span>
-            <button className="link" disabled={!has} onClick={() => saveSrt(style.show === 'both' ? toBilingualSrt(src, dst, style.srcPosition === 'above') : toSrt(style.show === 'src' ? src : dst), style.show === 'both' ? 'song-ngu' : style.show === 'src' ? 'goc' : 'dich')}>Phụ đề SRT</button>
+            <button className="link" disabled={!has} onClick={() => saveSrt(style.show === 'both' ? toBilingualSrt(src, dst, style.srcPosition === 'above', fit) : toSrt(style.show === 'src' ? src : dst, fit), style.show === 'both' ? 'song-ngu' : style.show === 'src' ? 'goc' : 'dich')}>Phụ đề SRT</button>
             <button className="link" disabled={!slots.length} onClick={wav}>Giọng đọc WAV</button>
             <span className="grow" />
             <button className="primary" disabled={mode === 'none' && !withDub} onClick={run}>Xuất video</button>

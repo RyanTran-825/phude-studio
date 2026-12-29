@@ -1,10 +1,12 @@
 import { create } from 'zustand';
-import { Cue, DstCue, DubClip, DubSettings, emptyProject, defaultStyle, defaultDub, defaultFit, FitOptions, Project, StyleSet, Track, VideoInfo } from '../core/types';
+import { Cue, DstCue, DubClip, DubSettings, emptyProject, Part, defaultStyle, defaultDub, defaultFit, FitOptions, Project, StyleSet, Track, VideoInfo } from '../core/types';
 import { groupKey, sourceRange } from '../core/fit';
 import { baseName, call, Cancel, on } from './native';
 import { parseSubtitles } from '../core/srt';
 import { alignTranslation, Incoming } from '../core/align';
 import { clipKey, dubUnits } from '../core/dub';
+import { byName, energyOf, PartFile, placeParts } from '../core/parts';
+import { locate } from '../core/sync';
 
 /** Đồng hồ phát nằm ngoài React để không vẽ lại cả giao diện 60 lần mỗi giây. */
 export const clock = {
@@ -16,7 +18,9 @@ export const clock = {
 
 export type Tab = 'cue' | 'timing' | 'translate' | 'style' | 'dub';
 export interface Toast { id: number; kind: 'info' | 'error'; text: string; action?: { label: string; run: () => void } }
-export interface Busy { job: string; label: string; p: number | null }
+export interface Busy { job: string; label: string; p: number | null; since?: number }
+/** Kết quả lần chạy gần nhất, giữ lại trên thẻ tới lần chạy sau. */
+export interface Done { ok: boolean; text: string; at: number }
 
 interface State extends Project {
   file: string | null;
@@ -28,6 +32,7 @@ interface State extends Project {
   tab: Tab;
   clips: Record<string, DubClip>;
   busy: Record<string, Busy>;
+  done: Record<string, Done>;
   toasts: Toast[];
   ask: { title: string; body?: string; options: { label: string; primary?: boolean; run: () => void }[] } | null;
   exporting: boolean;
@@ -37,14 +42,14 @@ interface State extends Project {
 
 export const useApp = create<State>(() => ({
   ...emptyProject(), file: null, video: null, playSrc: null, peaks: null, energy: null, sel: null, tab: 'cue',
-  clips: {}, busy: {}, toasts: [], ask: null, exporting: false, dirty: false, canUndo: false, canRedo: false,
+  clips: {}, busy: {}, done: {}, toasts: [], ask: null, exporting: false, dirty: false, canUndo: false, canRedo: false,
 }));
 export const get = useApp.getState;
 export const set = useApp.setState;
 
 // ---------- Hoàn tác ----------
-type Snap = Pick<State, 'src' | 'dst' | 'style' | 'dub' | 'fit'>;
-const snap = (): Snap => { const { src, dst, style, dub, fit } = get(); return { src, dst, style, dub, fit }; };
+type Snap = Pick<State, 'src' | 'dst' | 'style' | 'dub' | 'fit' | 'parts'>;
+const snap = (): Snap => { const { src, dst, style, dub, fit, parts } = get(); return { src, dst, style, dub, fit, parts }; };
 let past: Snap[] = [], future: Snap[] = [];
 let lastKey = '', lastAt = 0;
 
@@ -79,14 +84,22 @@ export function toast(text: string, kind: Toast['kind'] = 'info', action?: Toast
 export const dismiss = (id: number) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
 export const setBusy = (job: string, b: Omit<Busy, 'job'> | null) => set((s) => {
   const busy = { ...s.busy };
-  if (b) busy[job] = { job, ...b }; else delete busy[job];
+  if (b) busy[job] = { job, ...b, since: b.since ?? s.busy[job]?.since ?? Date.now() }; else delete busy[job];
   return { busy };
 });
+/** Ghi lại kết quả trên thẻ và báo của Windows nếu người dùng đang ở cửa sổ khác. */
+export function finish(job: string, ok: boolean, text: string) {
+  set((s) => ({ done: { ...s.done, [job]: { ok, text, at: Date.now() } } }));
+  if (!document.hasFocus()) try { new Notification('PhuDe Studio', { body: text }); } catch { /* máy chặn thông báo */ }
+}
 /** Bọc một việc: hiện tiến độ, báo lỗi, im lặng khi người dùng tự hủy. */
 export async function task<T>(job: string, label: string, fn: () => Promise<T>): Promise<T | undefined> {
+  setBusy(job, null);
+  set((s) => { const done = { ...s.done }; delete done[job]; return { done }; });
   setBusy(job, { label, p: null });
   try { return await fn(); } catch (e: any) {
-    if (!(e instanceof Cancel)) toast(e.message ?? String(e), 'error');
+    if (e instanceof Cancel) set((s) => ({ done: { ...s.done, [job]: { ok: false, text: 'Đã dừng. Phần đã làm xong vẫn được giữ.', at: Date.now() } } }));
+    else { toast(e.message ?? String(e), 'error'); finish(job, false, e.message ?? String(e)); }
     return undefined;
   } finally { setBusy(job, null); }
 }
@@ -128,47 +141,120 @@ export async function makeProxy() {
 }
 
 // ---------- Phụ đề ----------
-function useAsSource(cues: Cue[]) {
+function useAsSource(cues: Cue[], parts: Part[] = [], note = '') {
   if (!cues.length) throw new Error('Không đọc được câu phụ đề nào trong file này.');
   const s = get();
   const show = s.dst.length ? s.style.show : 'src';
-  edit({ src: cues, dst: s.dst.length ? s.dst.map((d) => ({ ...d, srcIds: [] })) : [], style: { ...s.style, show } });
+  edit({ src: cues, parts, dst: s.dst.length ? s.dst.map((d) => ({ ...d, srcIds: [] })) : [], style: { ...s.style, show } });
   // Có sẵn bản dịch từ trước thì nối lại với phụ đề gốc mới
   if (s.dst.length) attachTranslation(s.dst.map((d) => ({ text: d.text, start: d.start, end: d.end })));
-  set({ sel: { track: 'src', id: cues[0].id } });
-  toast(`Đã nạp ${cues.length} câu gốc.`);
+  set({ sel: { track: 'src', id: cues[0].id }, ...(parts.length > 1 ? { tab: 'timing' as Tab } : {}) });
+  toast(note || `Đã nạp ${cues.length} câu gốc.`);
 }
-export async function openSource(path?: string | null) {
-  const f = path ?? (await call<string | null>('pick', 'sub'));
-  if (!f) return;
-  await guard(async () => {
-    const cues = parseSubtitles(await call('readText', f));
-    if (get().src.length) set({ ask: { title: 'Thay phụ đề gốc hiện tại?', body: 'Bản dịch đang có sẽ được ghép lại vào phụ đề mới. Có thể hoàn tác.', options: [{ label: 'Thay', primary: true, run: () => guard(async () => useAsSource(cues)) }] } });
-    else useAsSource(cues);
+
+const fileName = (f: string) => f.replace(/^.*[\\/]/, '');
+const readParts = async (paths: string[]): Promise<PartFile[]> => {
+  const out: PartFile[] = [];
+  for (const p of paths) {
+    const cues = parseSubtitles(await call('readText', p));
+    if (!cues.length) throw new Error(`Không đọc được câu phụ đề nào trong "${fileName(p)}".`);
+    out.push({ name: fileName(p), cues });
+  }
+  return byName(out);
+};
+/** Âm thanh của video đang mở; nếu còn đang đọc thì chờ xong, vì cần nó để dò vị trí từng phần. */
+async function soundReady(): Promise<Float32Array | null> {
+  if (get().busy.analyze || get().busy.open) await task('parts', 'Chờ đọc xong âm thanh để xếp các phần phụ đề', async () => {
+    while (get().busy.analyze || get().busy.open) await new Promise((r) => setTimeout(r, 150));
   });
+  return get().energy;
 }
-export function attachTranslation(inc: Incoming[]) {
-  const s = get();
-  const r = alignTranslation(s.src, inc, s.fit);
-  edit({ dst: r.dst, style: { ...s.style, show: s.style.show === 'src' ? 'dst' : s.style.show } });
+const describe = (p: { how: Part['how'] }[]) => (p.some((x) => x.how === 'guess') ? 'Có phần chưa chắc vị trí, kiểm tra trong thẻ Căn giờ.' : p.some((x) => x.how === 'sound') ? 'Đã đặt đúng chỗ theo tiếng nói trong video.' : 'Giờ của các file đã nối tiếp nhau nên giữ nguyên.');
+
+/** Nạp nhiều file phụ đề gốc cho một video. append: nối vào sau phụ đề đang có. */
+async function joinSource(paths: string[], append = false) {
+  const files = await readParts(paths), energy = await soundReady(), s = get();
+  const placed = placeParts(files, energy, 20, s.video?.duration ?? 0, append ? s.src : []);
+  const cues = placed.flatMap((p) => p.cues), info: Part[] = placed.map(({ name, how }) => ({ name, how }));
+  if (!append) return useAsSource(cues, info, `Đã nối ${files.length} file, ${cues.length} câu. ${describe(placed)}`);
+  // Phụ đề đang có có thể đã gồm nhiều phần: đánh số phần mới tiếp theo
+  const had: Part[] = s.parts.length ? s.parts : [{ name: 'Phần đang có', how: 'keep' }];
+  edit({
+    src: [...s.src.map((c) => ({ ...c, part: c.part ?? 0 })), ...placed.flatMap((p, i) => p.cues.map((c) => ({ ...c, part: had.length + i })))],
+    parts: [...had, ...info],
+  });
+  set({ tab: 'timing', sel: { track: 'src', id: cues[0].id } });
+  toast(`Đã nối thêm ${cues.length} câu. ${describe(placed)}`);
+}
+
+export async function openSource(path?: string | string[] | null) {
+  const paths = path ? [path].flat() : await call<string[]>('pickMany', 'sub');
+  if (!paths.length) return;
+  const load = () => guard(async () => (paths.length > 1 ? joinSource(paths) : useAsSource(parseSubtitles(await call('readText', paths[0])))));
+  if (!get().src.length) return load();
+  set({ ask: { title: 'Đã có phụ đề gốc', body: 'Nối tiếp khi video này dùng nhiều file phụ đề (phần 1, phần 2...). Thay thì bản dịch đang có sẽ được ghép lại vào phụ đề mới. Đều hoàn tác được.', options: [
+    { label: 'Thay', run: load }, { label: 'Nối tiếp phía sau', primary: true, run: () => guard(() => joinSource(paths, true)) }] } });
+}
+
+/** Dời cả một phần: mọi câu gốc của phần đó và bản dịch của chúng. */
+export function shiftPart(part: number, ms: number, how: Part['how'] = 'user') {
+  if (!ms) return;
+  const s = get(), ids = new Set(s.src.filter((c) => (c.part ?? 0) === part).map((c) => c.id));
+  const mv = <T extends Cue>(c: T): T => ({ ...c, start: Math.max(0, c.start + ms), end: Math.max(1, c.end + ms) });
+  edit({ src: s.src.map((c) => (ids.has(c.id) ? mv(c) : c)), dst: s.dst.map((d) => (d.srcIds.some((x) => ids.has(x)) ? mv(d) : d)), parts: s.parts.map((p, i) => (i === part ? { ...p, how } : p)) }, 'part' + part);
+}
+/** Dò lại vị trí một phần theo tiếng nói, trong khoảng giữa phần trước và phần sau. */
+export function findPart(part: number) {
+  const s = get(), of = (i: number) => s.src.filter((c) => (c.part ?? 0) === i), mine = of(part);
+  if (!s.energy) return toast('Cần mở video có tiếng và chờ đọc xong âm thanh.', 'error');
+  const lo = part ? Math.max(0, ...of(part - 1).map((c) => c.end)) : 0;
+  const next = of(part + 1)[0]?.start ?? s.video!.duration;
+  const g = locate(s.energy, mine, 20, lo - mine[0].start - 5000, next - mine[mine.length - 1].end + 5000);
+  if (!g || g.confidence < 0.5) return toast('Chưa dò ra chỗ khớp rõ ràng. Dừng video ngay lúc câu đầu của phần này được nói, rồi bấm "Câu đầu ở vị trí phát".', 'error');
+  if (Math.abs(g.offset) < 60) { set({ parts: s.parts.map((p, i) => (i === part ? { ...p, how: 'sound' } : p)) }); return toast('Phần này đã khớp với tiếng nói.'); }
+  shiftPart(part, g.offset, 'sound'); toast(`Đã dời phần ${part + 1} đi ${(g.offset / 1000).toFixed(1)} giây cho khớp tiếng nói.`);
+}
+/** only: chỉ ghép vào các câu gốc này, giữ bản dịch của những câu còn lại. */
+export function attachTranslation(inc: Incoming[], only?: Cue[]) {
+  const s = get(), src = only ?? s.src;
+  const r = alignTranslation(src, inc, s.fit);
+  edit({ dst: only ? [...s.dst, ...r.dst] : r.dst, style: { ...s.style, show: s.style.show === 'src' ? 'dst' : s.style.show } });
   const n = r.dst.length;
   toast(r.oneToOne ? `Đã ghép ${inc.length} câu dịch theo giờ câu gốc${n > inc.length ? `, ngắt câu dài thành ${n} câu` : ''}.`
-    : `Bản dịch có ${inc.length} câu, gốc có ${s.src.length} câu. Đã ghép theo độ dài và mốc giờ${r.untranslated ? `, còn ${r.untranslated} câu gốc chưa có bản dịch` : ''}. Nên lướt lại một lượt.`);
+    : `Bản dịch có ${inc.length} câu, gốc có ${src.length} câu. Đã ghép theo độ dài và mốc giờ${r.untranslated ? `, còn ${r.untranslated} câu gốc chưa có bản dịch` : ''}. Nên lướt lại một lượt.`);
 }
-export async function openTranslation(path?: string | null) {
-  const f = path ?? (await call<string | null>('pick', 'sub'));
-  if (!f) return;
-  await guard(async () => {
-    const raw = await call<string>('readText', f);
-    const cues = parseSubtitles(raw);
-    const inc: Incoming[] = cues.length ? cues : raw.replace(/^\uFEFF/, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((text) => ({ text }));
-    if (!inc.length) throw new Error('File bản dịch trống.');
-    if (get().src.length) attachTranslation(inc);
-    else if (cues.length) {
-      edit({ dst: cues.map((c) => ({ ...c, srcIds: [] })), style: { ...get().style, show: 'dst' } });
-      toast(`Đã nạp ${cues.length} câu dịch theo giờ trong file. Mở thêm phụ đề gốc nếu muốn căn theo gốc.`);
-    } else throw new Error('Bản dịch này không có mốc giờ. Mở phụ đề gốc trước để lấy giờ.');
+export async function openTranslation(path?: string | string[] | null) {
+  const paths = path ? [path].flat() : await call<string[]>('pickMany', 'sub');
+  if (!paths.length) return;
+  const run = (append: boolean) => guard(async () => {
+    const files: { name: string; inc: Incoming[]; timed: boolean }[] = [];
+    for (const f of paths) {
+      const raw = await call<string>('readText', f), cues = parseSubtitles(raw);
+      const inc: Incoming[] = cues.length ? cues : raw.replace(/^\uFEFF/, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((text) => ({ text }));
+      if (!inc.length) throw new Error(`"${fileName(f)}" không có câu nào.`);
+      files.push({ name: fileName(f), inc, timed: cues.length > 0 });
+    }
+    const list = byName(files), s = get(), timed = list.every((f) => f.timed), asCues = list.map((f) => ({ name: f.name, cues: f.inc as Cue[] }));
+    if (!s.src.length) {
+      if (!timed) throw new Error('Bản dịch này không có mốc giờ. Mở phụ đề gốc trước để lấy giờ.');
+      const many = list.length > 1 || append;
+      const cues = many ? placeParts(asCues, await soundReady(), 20, s.video?.duration ?? 0, append ? s.dst : []).flatMap((p) => p.cues) : asCues[0].cues;
+      edit({ dst: [...(append ? s.dst : []), ...cues.map((c) => ({ ...c, srcIds: [] }))], style: { ...s.style, show: 'dst' } });
+      return toast(`Đã nạp ${cues.length} câu dịch${many ? ', nối theo thứ tự các file' : ' theo giờ trong file. Mở thêm phụ đề gốc nếu muốn căn theo gốc'}.`);
+    }
+    // Chỉ ghép vào những câu gốc chưa có bản dịch khi nối thêm
+    const taken = new Set(append ? s.dst.flatMap((d) => d.srcIds) : []), open = s.src.filter((c) => !taken.has(c.id));
+    if (!open.length) throw new Error('Mọi câu gốc đều đã có bản dịch. Chọn "Thay" nếu muốn dùng file này.');
+    const same = list.reduce((n, f) => n + f.inc.length, 0) === open.length;
+    // Giờ của phần 2 thường đếm lại từ 0: dò theo nhịp của phụ đề gốc
+    const inc = timed && !same && (list.length > 1 || append)
+      ? placeParts(asCues, energyOf(open, 20), 20, open[open.length - 1].end + 3000, append ? s.src.filter((c) => taken.has(c.id) && c.end <= open[0].start) : []).flatMap((p) => p.cues)
+      : list.flatMap((f) => f.inc);
+    attachTranslation(inc, append ? open : undefined);
   });
+  const s = get();
+  if (!s.dst.length) return run(false);
+  set({ ask: { title: 'Đã có bản dịch', body: 'Nối tiếp khi bản dịch chia làm nhiều file. Đều hoàn tác được.', options: [{ label: 'Thay', run: () => run(false) }, { label: 'Nối tiếp phía sau', primary: true, run: () => run(true) }] } });
 }
 
 export const listOf = (t: Track): (Cue | DstCue)[] => (t === 'src' ? get().src : get().dst);
@@ -182,7 +268,7 @@ export function patchCue(track: Track, id: string, p: Partial<DstCue>, key = '')
     return;
   }
   const before = new Map(s.src.map((c) => [c.id, c]));
-  const src = s.src.map((c) => (c.id === id ? { ...c, ...p, id: c.id } : c));
+  const src = s.src.map((c) => (c.id === id ? { ...c, ...p, id: c.id, ...(p.text != null ? { unsure: undefined } : {}) } : c));
   let dst = s.dst;
   if (p.start != null || p.end != null) {
     const after = new Map(src.map((c) => [c.id, c]));
@@ -214,7 +300,7 @@ export const setDub = (p: Partial<DubSettings>, key = 'dub') => edit({ dub: { ..
 export const setFit = (p: Partial<FitOptions>) => edit({ fit: { ...get().fit, ...p } }, 'fit');
 
 // ---------- Dự án ----------
-const serialize = () => { const { src, dst, style, dub, fit, videoPath } = get(); return JSON.stringify({ version: 1, videoPath, src, dst, style, dub, fit } satisfies Project); };
+const serialize = () => { const { src, dst, style, dub, fit, parts, videoPath } = get(); return JSON.stringify({ version: 1, videoPath, src, dst, style, dub, fit, parts } satisfies Project); };
 export async function saveProject(as = false) {
   const s = get();
   const f = (!as && s.file) || (await call<string | null>('pickSave', 'project', (s.videoPath ? s.videoPath.replace(/\.[^.\\/]+$/, '') : 'Dự án mới') + '.phude'));
@@ -231,9 +317,9 @@ async function load(text: string, file: string | null) {
   try { p = JSON.parse(text); if (!Array.isArray(p.src) || !Array.isArray(p.dst)) throw 0; } catch { throw new Error('File dự án bị hỏng hoặc không đúng định dạng.'); }
   const d = defaultStyle();
   set({
-    src: p.src, dst: p.dst, videoPath: null, video: null, playSrc: null, peaks: null, energy: null, sel: null, clips: {},
+    src: p.src, dst: p.dst, videoPath: null, video: null, playSrc: null, peaks: null, energy: null, sel: null, clips: {}, done: {},
     style: { ...d, ...p.style, dst: { ...d.dst, ...p.style?.dst }, src: { ...d.src, ...p.style?.src } },
-    dub: { ...defaultDub(), ...p.dub }, fit: { ...defaultFit(), ...p.fit }, file,
+    dub: { ...defaultDub(), ...p.dub }, fit: { ...defaultFit(), ...p.fit }, parts: p.parts ?? [], file,
   });
   resetHistory();
   if (p.videoPath) await openVideo(p.videoPath);
@@ -260,5 +346,9 @@ useApp.subscribe((s, p) => {
     saveTimer = window.setTimeout(() => { if (get().dirty) call('autosave', serialize()).catch(() => {}); }, 1500);
   }
 });
-on('progress', (job: string, label: string, p: number) => { if (get().busy[job]) setBusy(job, { label, p }); });
+on('progress', (job: string, label: string, p: number) => {
+  const b = get().busy[job];
+  // Mỗi chặng (tải, giải nén, nghe) có thời gian còn lại tính riêng
+  if (b) setBusy(job, { label, p, since: b.label.split(',')[0] === label.split(',')[0] ? b.since : Date.now() });
+});
 export const projectName = () => { const s = get(); return s.file ? baseName(s.file) : s.video ? baseName(s.video.path) : 'Dự án mới'; };

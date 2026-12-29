@@ -25,13 +25,13 @@ progress { accent-color: var(--dst); }
 .inline { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
 .inline input[type=range] { width: 90px; }
 
-.app { height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.app { height: 100vh; display: grid; display: flex; flex-direction: column; }
+.app > main { flex: 1; }
 .top { display: flex; align-items: center; gap: 6px; padding: 8px 12px; }
 .brand { display: flex; align-items: center; gap: 6px; background: none; padding: 0 6px 0 0; margin: -4px 6px -4px 0; font-size: 17px; } .brand:hover:not(:disabled) { background: none; } .brand span:first-child { color: var(--src); } .brand span:last-child { color: var(--dst); }
 .tint-src { box-shadow: inset 0 -2px var(--src); } .tint-dst { box-shadow: inset 0 -2px var(--dst); }
 .bar { width: 1px; height: 20px; background: var(--line); margin: 0 6px; }
 .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); padding: 0 8px; }
-.job { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; } .job progress { width: 90px; }
 main { display: grid; grid-template-columns: minmax(270px, 24%) minmax(0, 1fr) 372px; min-height: 0; }
 
 .list { background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
@@ -86,7 +86,7 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--l
 .export { width: 560px; } .export header { display: flex; justify-content: space-between; padding: 16px 14px 4px; } .export footer { display: flex; align-items: center; gap: 8px; padding: 14px; }
 .working { padding: 20px 14px 22px; display: grid; gap: 14px; justify-items: start; } .working progress { width: 100%; height: 10px; }
 .ask { padding: 20px; max-width: 460px; } .ask p { margin-top: 8px; color: var(--muted); } .ask footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
-.toasts { position: fixed; left: 50%; translate: -50% 0; top: 58px; display: grid; gap: 6px; z-index: 5; max-width: 620px; }
+.toasts { position: fixed; left: 50%; translate: -50% 0; top: 98px; display: grid; gap: 6px; z-index: 5; max-width: 620px; }
 .toast { background: #111922; border-left: 3px solid var(--src); border-radius: 6px; padding: 9px 8px 9px 14px; display: flex; align-items: center; gap: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); user-select: text; white-space: pre-line; } .toast.error { border-color: var(--bad); }
 ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 5px; border: 2px solid var(--panel); }
 @media (max-width: 1240px) { main { grid-template-columns: 250px minmax(0, 1fr) 340px; } .transport .inline input[type=range] { width: 60px; } }
@@ -98,3 +98,9 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--l
 @keyframes d-breathe { 50% { transform: scaleY(.96); } } @keyframes d-hop { 50% { transform: translateY(-4px); } } @keyframes d-leg { from { transform: rotate(-26deg); } to { transform: rotate(26deg); } } @keyframes d-wag { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } } @keyframes d-z { 0%, 100% { opacity: .3; transform: translateY(3px); } 50% { opacity: 1; transform: none; } }
 .dino-run { position: relative; width: calc(100% - 48px); margin: 0 24px; } .dino-run i { position: absolute; top: 0; translate: -50% 0; line-height: 0; transition: left .4s linear; } .dino-run progress { display: block; }
 @media (prefers-reduced-motion: reduce) { .dino * { animation: none !important; } }
+
+/* Việc đang chạy */
+.jobstrip { background: var(--dst); color: var(--ink); } .jobstrip > div { display: flex; align-items: center; gap: 12px; padding: 5px 14px; min-width: 0; } .jobstrip b { white-space: nowrap; } .jobstrip progress { flex: 1; min-width: 60px; height: 8px; accent-color: var(--ink); } .jobstrip .pct { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 38px; } .jobstrip .muted { color: #4d4215; white-space: nowrap; } .jobstrip button { background: var(--ink); color: #fff; padding: 3px 12px; }
+.jobcard { justify-self: stretch; background: #1f2833; border-left: 3px solid var(--dst); border-radius: 6px; padding: 10px 12px; display: grid; gap: 8px; justify-items: start; } .jobcard .dino-run { width: calc(100% - 40px); margin: 0 20px; } .jobcard progress { width: 100%; } .jobcard.ok { border-color: #34d399; } .jobcard.ok b { color: #34d399; } .jobcard.bad { border-color: var(--bad); } .jobcard.bad b { color: var(--bad); }
+.part { justify-self: stretch; background: #1f2833; border-radius: 6px; padding: 10px 12px; display: grid; gap: 6px; } .part > p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.unsure { font-size: 13px; color: var(--bad); } .unsure b { font-weight: 600; } .unsure-filter { padding: 0 10px 8px; margin: 0; }

@@ -1,4 +1,5 @@
-import { Cue, newId } from './types';
+import { Cue, FitOptions, newId } from './types';
+import { breakLines } from './fit';
 
 const TIME = /(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,3}))?/;
 
@@ -76,17 +77,17 @@ export function parseSubtitles(raw: string): Cue[] {
   return cues.sort((a, b) => a.start - b.start || a.end - b.end);
 }
 
-export function toSrt(cues: Pick<Cue, 'start' | 'end' | 'text'>[]): string {
+export function toSrt(cues: Pick<Cue, 'start' | 'end' | 'text'>[], lines?: Pick<FitOptions, 'maxLine' | 'maxLines'>): string {
   return cues
-    .map((c, i) => `${i + 1}\n${formatTime(c.start)} --> ${formatTime(c.end)}\n${c.text.replace(/\n{2,}/g, '\n')}\n`)
+    .map((c, i) => `${i + 1}\n${formatTime(c.start)} --> ${formatTime(c.end)}\n${lines ? breakLines(c.text, lines).join('\n') : c.text.replace(/\n{2,}/g, '\n')}\n`)
     .join('\n');
 }
 
 /** SRT song ngữ: chia theo từng khoảng mà cặp (gốc, dịch) không đổi. */
-export function toBilingualSrt(src: Cue[], dst: Cue[], srcAbove: boolean): string {
+export function toBilingualSrt(src: Cue[], dst: Cue[], srcAbove: boolean, lines?: Pick<FitOptions, 'maxLine' | 'maxLines'>): string {
   const out: { start: number; end: number; text: string }[] = [];
   const points = [...new Set([...src, ...dst].flatMap((c) => [c.start, c.end]))].sort((a, b) => a - b);
-  const at = (list: Cue[], t: number) => list.filter((c) => c.start <= t && c.end > t).map((c) => c.text).join('\n');
+  const at = (list: Cue[], t: number) => list.filter((c) => c.start <= t && c.end > t).map((c) => (lines ? breakLines(c.text, lines).join('\n') : c.text)).join('\n');
   for (let i = 0; i + 1 < points.length; i++) {
     const s = at(src, points[i]), d = at(dst, points[i]);
     const text = (srcAbove ? [s, d] : [d, s]).filter(Boolean).join('\n');

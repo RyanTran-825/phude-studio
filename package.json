@@ -1,13 +1,12 @@
 {
   "name": "phude-studio",
   "productName": "PhuDe Studio",
-  "version": "1.1.0",
+  "version": "1.5.1",
   "description": "Chèn, dịch, căn chỉnh phụ đề và thuyết minh AI cho video",
   "author": "RyanTran-825",
   "license": "MIT",
   "private": true,
   "main": "dist-electron/main.cjs",
-  "dependencies": {},
   "devDependencies": {
     "@ffprobe-installer/ffprobe": "^2.1.2",
     "@fontsource/anton": "^6.0.1",
@@ -21,6 +20,7 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/tar-fs": "^2.0.4",
     "@vitejs/plugin-react": "^6.4.0",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
@@ -30,7 +30,10 @@
     "playwright-core": "^1.66.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "sherpa-onnx-node": "^2.0.4",
+    "tar-fs": "^3.1.5",
     "typescript": "^7.1.2",
+    "unbzip2-stream": "^1.4.3",
     "vite": "^8.4.6",
     "vitest": "^5.1.2",
     "zustand": "^5.1.1"
@@ -39,7 +42,7 @@
     "dev": "node scripts/dev.mjs",
     "build": "tsc && vite build && node scripts/build-electron.mjs",
     "start": "npm run build && electron .",
-    "test": "vitest run tests/core.test.ts",
+    "test": "vitest run tests/core.test.ts tests/translate.test.ts",
     "test:e2e": "npm run build && node tests/e2e.mjs",
     "dist": "npm run build && node scripts/fetch-win-bin.mjs && electron-builder --win"
   },
