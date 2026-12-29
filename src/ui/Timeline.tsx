@@ -113,6 +113,18 @@ export function Timeline() {
       g.font = '600 12px "Be Vietnam Pro"';
       ([['Âm thanh', Y.wave + WAVE / 2, C.text], ['Câu gốc', Y.src + ROW / 2, C.src], ['Câu dịch', Y.dst + ROW / 2, C.dst], ['Giọng đọc', Y.dub + DUB / 2, C.dub]] as const)
         .forEach(([t, y, col]) => { g.fillStyle = col; g.fillText(t, 12, y); });
+      // Ranh giới các phần khi video dùng nhiều file phụ đề
+      const seen = new Set<number>();
+      for (const c of s.src) {
+        const p = c.part ?? 0;
+        if (!p || seen.has(p)) continue;
+        seen.add(p);
+        const bx = xOf(c.start);
+        if (bx < LABEL || bx > W) continue;
+        g.fillStyle = C.src; g.fillRect(bx - 1, RULER, 2, H - RULER);
+        g.font = '600 11px "Be Vietnam Pro"'; const t = `Phần ${p + 1}`, tw = g.measureText(t).width + 10;
+        g.fillRect(bx - 1, RULER, tw, 16); g.fillStyle = C.ink; g.fillText(t, bx + 4, RULER + 8);
+      }
       const x = xOf(clock.t);
       if (x >= LABEL) { g.fillStyle = C.head; g.fillRect(x - 0.75, 0, 1.5, H); if (HEAD.complete && HEAD.naturalWidth) {
         // Dino đứng trên vạch phát, nhún chân khi đang chạy

@@ -34,7 +34,7 @@ export function JobCard({ job, start }: { job: string; start: string }) {
   useEffect(() => { if (!busy) return; const id = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(id); }, [!!busy]);
   if (busy) return (
     <div className="jobcard run" role="status">
-      <p><b>{busy.p == null ? start : busy.label}</b> {pct(busy)}</p>
+      <p><b>{busy.p == null && !busy.label ? start : busy.label}</b> {pct(busy)}</p>
       <DinoProgress p={busy.p} size={40} />
       <p className="hint">Đã chạy {Math.round((Date.now() - (busy.since ?? Date.now())) / 1000)} giây{left(busy) && `, ${left(busy)}`}. Bạn vẫn dùng các thẻ khác bình thường.</p>
       <button onClick={() => call('cancel', job)}>Dừng</button>

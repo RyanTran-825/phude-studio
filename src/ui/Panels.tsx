@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { clock, edit, endGesture, familyOf, finish, get, guard, openTranslation, patchCue, removeCue, set, setBusy, setDub, setStyle, task, toast, useApp } from './store';
+import { clock, edit, endGesture, familyOf, findPart, finish, get, guard, openTranslation, patchCue, removeCue, set, setBusy, setDub, setStyle, shiftPart, task, toast, useApp } from './store';
 import { DstCue, DubClip, FitOptions, newId, TextStyle, Track, defaultText } from '../core/types';
 import { fitToSource, isDialogue, mergeNext, sentences, splitDst, sourceRange } from '../core/fit';
 import { cps, fixOverlaps, linear, shift, twoPoint } from '../core/timing';
@@ -9,6 +9,7 @@ import { formatTime, toSrt } from '../core/srt';
 import { call, on } from './native';
 import { Check, Color, Group, Icon, Seg, Slider, TimeInput } from './bits';
 import { useSlots } from './Player';
+import { AsrGroup } from './Asr';
 import { JobCard } from './Jobs';
 
 /* ---------------- Câu ---------------- */
@@ -52,6 +53,7 @@ function CueEditor({ c, track, index }: { c: DstCue; track: Track; index?: numbe
       </div>
       <textarea ref={area} rows={2} value={c.text} spellCheck={false} onChange={(e) => patchCue(track, c.id, { text: e.target.value }, 'text' + c.id)}
         onKeyDown={(e) => { if (track === 'dst' && e.ctrlKey && e.key === 'Enter') { e.preventDefault(); edit({ dst: splitDst(get().dst, c.id, area.current!.selectionStart) }); } }} />
+      {c.unsure && <p className="unsure">Nghe chưa rõ: <b>{c.unsure.join(', ')}</b> <button className="link" onClick={() => edit({ src: get().src.map((x) => (x.id === c.id ? { ...x, unsure: undefined } : x)) })}>Đã đúng</button></p>}
       <div className="editor-row">
         <TimeInput label="Bắt đầu" value={c.start} onChange={(v) => v < c.end && patchCue(track, c.id, { start: v }, 'ts' + c.id)} />
         <TimeInput label="Kết thúc" value={c.end} onChange={(v) => v > c.start && patchCue(track, c.id, { end: v }, 'te' + c.id)} />
@@ -115,6 +117,29 @@ type Scope = 'all' | 'after' | 'one';
 const both = (f: <T extends DstCue>(l: T[]) => T[]) => { const s = get(); edit({ src: f(s.src as DstCue[]), dst: f(s.dst) }); };
 const selected = () => { const s = get(); return s.sel && (s.sel.track === 'src' ? s.src : s.dst).find((c) => c.id === s.sel!.id); };
 
+const HOW = { keep: 'Giữ theo giờ trong file', sound: 'Đã khớp theo tiếng nói', guess: 'Chưa chắc, nên kiểm tra', user: 'Bạn đã chỉnh' };
+function PartsGroup() {
+  const parts = useApp((s) => s.parts), src = useApp((s) => s.src);
+  if (parts.length < 2) return null;
+  return (
+    <Group title={`Phụ đề gồm ${parts.length} phần`} hint="Dời một phần thì bản dịch của phần đó đi theo, các phần khác đứng yên.">
+      {parts.map((p, i) => {
+        const first = src.find((c) => (c.part ?? 0) === i);
+        if (!first) return null;
+        return (
+          <div className="part" key={i}>
+            <p><b>Phần {i + 1}</b> <span className="muted">{p.name}</span></p>
+            <p className={p.how === 'guess' ? 'warn' : 'muted'}>{HOW[p.how]}</p>
+            <button className="late" title="Nghe từ câu này" onClick={() => { set({ sel: { track: 'src', id: first.id } }); clock.playRange(Math.max(0, first.start - 1000), first.end + 1500); }}>Nghe câu đầu: {first.text.replace(/\n/g, ' ')}</button>
+            <div className="editor-row"><TimeInput label={`Câu đầu của phần ${i + 1}`} value={first.start} onChange={(v) => shiftPart(i, v - first.start)} />
+              <button onClick={() => shiftPart(i, Math.round(clock.t) - first.start)}>Câu đầu ở vị trí phát</button><button onClick={() => findPart(i)}>Tự dò lại</button></div>
+          </div>
+        );
+      })}
+    </Group>
+  );
+}
+
 export function TimingPanel() {
   const [scope, setScope] = useState<Scope>('all');
   const [amount, setAmount] = useState('0,5');
@@ -144,6 +169,7 @@ export function TimingPanel() {
 
   return (
     <>
+      <PartsGroup />
       <Group title="Tự căn theo tiếng nói" hint="So nhịp lời thoại trong video với nhịp phụ đề để tìm độ lệch.">
         <button className="primary" disabled={!energy || (!src.length && !dst.length)} onClick={() => guard(async () => setGuess(guessSync(energy!, src.length ? src : dst, 20)))}>Tìm độ lệch</button>
         {!energy && <p className="hint">Cần mở video có tiếng và chờ đọc xong âm thanh.</p>}
@@ -244,6 +270,7 @@ export function TranslatePanel() {
   };
   return (
     <>
+      <AsrGroup />
       <Group title="Dịch tự động">
         <Seg label="Dịch bằng" value={engine} onChange={setEngine} options={[['google', 'Google Dịch'], ['gemini', 'Gemini AI']]} />
         <p className="hint">{engine === 'google' ? 'Miễn phí, không cần key. Dịch từng câu nên xưng hô có thể chưa đều.' : 'Dịch theo ngữ cảnh cả cảnh phim, tự nhiên hơn. Cần API key của bạn (lấy tại aistudio.google.com).'}</p>
@@ -262,7 +289,7 @@ export function TranslatePanel() {
           {missing.length > 0 && missing.length < src.length && <button disabled={!!busy} onClick={() => run(missing)}>Dịch câu còn thiếu ({missing.length})</button>}
         </div>
         <JobCard job="translate" start="Đang gửi câu đầu tiên đi dịch" />
-        {!src.length && <p className="hint">Mở phụ đề gốc trước.</p>}
+        {!src.length && <p className="hint">Cần có phụ đề gốc trước: mở file, hoặc tạo từ âm thanh ở trên.</p>}
       </Group>
       <Group title="Bản dịch làm bên ngoài" hint="Nhận SRT đã dịch, kể cả khi lệch giờ hoặc khác số câu, và file chữ mỗi dòng một câu. Giờ được lấy theo câu gốc.">
         <button onClick={() => openTranslation()}>Mở bản dịch</button>

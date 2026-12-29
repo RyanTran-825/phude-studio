@@ -17,3 +17,13 @@ if (!fs.existsSync(`${dir}/ffprobe.exe`)) {
   fs.renameSync(path.join(dir, 'package/ffprobe.exe'), `${dir}/ffprobe.exe`);
   fs.rmSync(path.join(dir, 'package'), { recursive: true }); fs.rmSync(path.join(dir, tgz));
 }
+// Bộ nghe tiếng nói (sherpa-onnx) bản Windows
+if (!fs.existsSync(`${dir}/asr/sherpa-onnx.node`)) {
+  console.log('Tải bộ nghe tiếng nói...');
+  const tgz = execFileSync('npm', ['pack', 'sherpa-onnx-win-x64@2.0.4', '--silent', '--pack-destination', dir], { shell: process.platform === 'win32' }).toString().trim();
+  execFileSync('tar', ['-xzf', tgz], { cwd: dir });
+  fs.mkdirSync(`${dir}/asr`, { recursive: true });
+  for (const f of ['sherpa-onnx.node', 'sherpa-onnx-c-api.dll', 'onnxruntime.dll', 'onnxruntime_providers_shared.dll']) fs.renameSync(path.join(dir, 'package', f), `${dir}/asr/${f}`);
+  fs.rmSync(path.join(dir, 'package'), { recursive: true }); fs.rmSync(path.join(dir, tgz));
+}
+fs.copyFileSync('resources/silero_vad.onnx', `${dir}/asr/silero_vad.onnx`);

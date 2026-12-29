@@ -4,7 +4,14 @@ export interface Cue {
   start: number;
   end: number;
   text: string;
+  /** Thuộc file phụ đề thứ mấy khi một video dùng nhiều file (0, 1, 2...) */
+  part?: number;
+  /** Những từ máy nghe chưa chắc khi tạo phụ đề từ âm thanh */
+  unsure?: string[];
 }
+
+/** Một file phụ đề trong bộ nhiều phần; how: vì sao app đặt nó ở vị trí hiện tại */
+export interface Part { name: string; how: 'keep' | 'sound' | 'guess' | 'user' }
 
 /** Câu dịch. srcIds trỏ về (các) câu gốc mà nó dịch; một câu gốc có thể có nhiều câu dịch khi bị ngắt. */
 export interface DstCue extends Cue {
@@ -119,6 +126,7 @@ export interface Project {
   style: StyleSet;
   dub: DubSettings;
   fit: FitOptions;
+  parts: Part[];
 }
 
 let counter = 0;
@@ -146,5 +154,5 @@ export const defaultDub = (): DubSettings => ({
 });
 
 export const emptyProject = (): Project => ({
-  version: 1, videoPath: null, src: [], dst: [], style: defaultStyle(), dub: defaultDub(), fit: defaultFit(),
+  version: 1, videoPath: null, src: [], dst: [], style: defaultStyle(), dub: defaultDub(), fit: defaultFit(), parts: [],
 });

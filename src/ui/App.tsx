@@ -34,8 +34,14 @@ async function drop(files: File[]) {
   const [vid] = paths.filter((p) => !subs.includes(p));
   if (vid) await Promise.race([openVideo(vid), new Promise((r) => setTimeout(r, 1500))]);
   if (!subs.length) return;
-  if (!get().src.length) { await openSource(subs[0]); if (subs[1]) await openTranslation(subs[1]); return; }
-  set({ ask: { title: 'File phụ đề này là gì?', options: [{ label: 'Phụ đề gốc', run: () => openSource(subs[0]) }, { label: 'Bản dịch', primary: true, run: () => openTranslation(subs[0]) }] } });
+  if (subs.length === 1) {
+    if (!get().src.length) return openSource(subs[0]);
+    return set({ ask: { title: 'File phụ đề này là gì?', options: [{ label: 'Phụ đề gốc', run: () => openSource(subs[0]) }, { label: 'Bản dịch', primary: true, run: () => openTranslation(subs[0]) }] } });
+  }
+  set({ ask: { title: `${subs.length} file phụ đề này là gì?`, body: 'Các phần của cùng một video sẽ được nối lại theo số trong tên file và tự đặt đúng chỗ.', options: [
+    ...(subs.length === 2 && !get().src.length ? [{ label: 'Một gốc, một bản dịch', run: async () => { const [a, b] = subs; await openSource(a); await openTranslation(b); } }] : []),
+    ...(get().src.length ? [{ label: 'Các phần của bản dịch', run: () => openTranslation(subs) }] : []),
+    { label: 'Các phần của phụ đề gốc', primary: true, run: () => openSource(subs) }] } });
 }
 
 function keys(e: KeyboardEvent) {
@@ -81,8 +87,8 @@ export function App() {
       <header className="top">
         <DinoBrand />
         <button onClick={() => openVideo()}>Mở video</button>
-        <button className="tint-src" onClick={() => openSource()}>Phụ đề gốc</button>
-        <button className="tint-dst" onClick={() => openTranslation()}>Bản dịch</button>
+        <button className="tint-src" title="Chọn được nhiều file cùng lúc nếu phụ đề chia phần" onClick={() => openSource()}>Phụ đề gốc</button>
+        <button className="tint-dst" title="Chọn được nhiều file cùng lúc nếu bản dịch chia phần" onClick={() => openTranslation()}>Bản dịch</button>
         <i className="bar" />
         <button onClick={() => openProject()}>Mở dự án</button>
         <button onClick={() => saveProject()} title="Ctrl + S">Lưu dự án</button>

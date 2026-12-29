@@ -91,7 +91,7 @@ export function sentences(src: Cue[]): Cue[][] {
   const bareSub = punct < 0.15;
   const goesOn = (a: Cue, b: Cue) => {
     const t = flat(a), n = flat(b), gap = b.start - a.end;
-    if (alone(a) || alone(b) || gap > (bareSub ? 250 : 1000)) return false;
+    if (a.part !== b.part || alone(a) || alone(b) || gap > (bareSub ? 250 : 1000)) return false;
     if (/^[-–—]/.test(n)) return false;
     if (/\b(mr|mrs|ms|dr|st)\.$/i.test(t)) return true;
     if (/(…|\.\.\.)["'”’]*$/.test(t)) return /^(…|\.\.\.)?\p{Ll}/u.test(n);

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { analyzeAudio, Cancelled, probe, run, running } from './ff';
 import { translate, TranslateReq } from './translate';
 import { cachedClips, listVoices, synthesize, TtsItem } from './tts';
+import { asrInfo, Engine, removeModel, setModelRoot, transcribe } from './asr';
 import { buildDubTrack, detectEncoders, ExportJob, runExport } from './export';
 
 const DEV = process.env.VITE_DEV_SERVER_URL;
@@ -76,6 +77,10 @@ const FILTERS = {
 handle('pick', async (kind: keyof typeof FILTERS) => {
   const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: FILTERS[kind] });
   return r.canceled ? null : r.filePaths[0];
+});
+handle('pickMany', async (kind: keyof typeof FILTERS) => {
+  const r = await dialog.showOpenDialog(win!, { properties: ['openFile', 'multiSelections'], filters: FILTERS[kind] });
+  return r.canceled ? [] : r.filePaths;
 });
 handle('pickSave', async (kind: keyof typeof FILTERS, name: string) => {
   const r = await dialog.showSaveDialog(win!, { defaultPath: name, filters: FILTERS[kind] });
@@ -151,6 +156,17 @@ handle('exportRun', (id: string, j: ExportJob) => job('export', (s) => runExport
   .finally(() => win?.setProgressBar(-1))));
 handle('exportDub', (id: string, dub: any, duration: number, out: string) => job('export', (s) =>
   buildDubTrack(dub, duration, out, tmpDirs.get(id)!, s, (p) => send('progress', 'export', 'Ghép giọng đọc', p))));
+handle('asrInfo', (e: Engine, careful: boolean) => asrInfo(e, careful));
+handle('asrRemove', (e: Engine, careful: boolean) => removeModel(e, careful));
+handle('asrFolder', async () => {
+  const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], title: 'Chọn nơi lưu mô hình nghe' });
+  if (!r.canceled) await setModelRoot(r.filePaths[0]);
+});
+handle('asr', (o: Parameters<typeof transcribe>[0]) => job('asr', async (s) => {
+  const tmp = await fs.mkdtemp(path.join(app.getPath('temp'), 'phude-nghe-'));
+  try { await transcribe(o, tmp, s, (label, p) => { send('progress', 'asr', label, p); win?.setProgressBar(p); }, (i, w) => send('heard', i, w)); }
+  finally { win?.setProgressBar(-1); await fs.rm(tmp, { recursive: true, force: true }); }
+}));
 let encoders: Promise<string[]> | null = null;
 handle('encoders', () => (encoders ??= detectEncoders()));
 handle('reveal', (f: string) => shell.showItemInFolder(f));

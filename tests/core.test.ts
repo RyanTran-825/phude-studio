@@ -4,6 +4,9 @@ import { fixOverlaps, linear, shift, twoPoint, activeAt } from '../src/core/timi
 import { breakLines, distribute, fitToSource, mergeNext, segment, sentences, splitDst, splitText, weight } from '../src/core/fit';
 import { alignTranslation } from '../src/core/align';
 import { guessSync } from '../src/core/sync';
+import { byName, energyOf, placeParts } from '../src/core/parts';
+import { cuesFromWords, dropLoops, tidyViet, Word } from '../src/core/words';
+import { looksBroken, mergeHeard } from '../src/core/merge';
 import { clipKey, dubUnits, duckGain, scheduleDub } from '../src/core/dub';
 import { Cue, defaultDub, defaultFit, DstCue } from '../src/core/types';
 
@@ -184,6 +187,113 @@ describe('tự căn theo âm thanh', () => {
   it('phụ đề không liên quan thì độ tin thấp', () => {
     const other: Cue[] = []; for (let t = 1000, i = 0; t < 590000; i++) { const d = 800 + rnd() * 3000; other.push(cue('' + i, t, t + d)); t += d + 300 + rnd() * 5000; }
     expect(guessSync(energy, other, 20).confidence).toBeLessThan(0.5);
+  });
+});
+
+describe('nhiều file phụ đề cho một video', () => {
+  let seed = 11;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const DUR = 1320000, CUT = 662000; // 22 phút, tập 2 bắt đầu ở 11:02
+  const truth: Cue[] = [];
+  for (let t = 9000, i = 0; t < DUR - 20000; i++) {
+    const d = 800 + rnd() * 2800;
+    if (t + d > CUT - 15000 && t < CUT + 12000) { t = CUT + 12000; continue; }
+    truth.push(cue('' + i, Math.round(t), Math.round(t + d))); t += d + 200 + rnd() * 5000;
+  }
+  const speech = (i: number) => activeAt(truth, i * 20).length > 0;
+  // Tiếng nói không phủ hết câu, có nhạc nền và vài tiếng động ngoài lời thoại
+  const energy = Array.from({ length: DUR / 20 }, (_, i) => 0.015 + 0.03 * rnd() + (speech(i) && rnd() < 0.7 ? 0.1 * rnd() : 0) + (Math.floor(i / 60) % 17 === 0 ? 0.08 * rnd() : 0));
+  const one = truth.filter((c) => c.start < CUT), two = truth.filter((c) => c.start >= CUT);
+  const reset = (l: Cue[], by: number) => l.map((c) => ({ ...c, start: c.start - by, end: c.end - by }));
+  it('phần 2 đếm lại từ 0: đặt đúng chỗ theo tiếng nói', () => {
+    const r = placeParts([{ name: 'a', cues: one }, { name: 'b', cues: reset(two, CUT) }], energy, 20, DUR);
+    expect(r.map((p) => p.how)).toEqual(['keep', 'sound']);
+    expect(Math.abs(r[1].cues[0].start - two[0].start)).toBeLessThan(150);
+    expect(r[1].cues[0].part).toBe(1);
+  });
+  it('giờ đã nối tiếp thì giữ nguyên', () => {
+    const r = placeParts([{ name: 'a', cues: one }, { name: 'b', cues: two }], energy, 20, DUR);
+    expect(r[1].offset).toBe(0); expect(r[1].how).toBe('keep');
+  });
+  it('không có tiếng: chia đều video và báo chưa chắc', () => {
+    const r = placeParts([{ name: 'a', cues: one }, { name: 'b', cues: reset(two, CUT) }], null, 20, DUR);
+    expect(r[1].how).toBe('guess'); expect(r[1].offset).toBe(DUR / 2);
+    const none = placeParts([{ name: 'a', cues: one }, { name: 'b', cues: reset(two, CUT) }], null, 20, 0);
+    expect(none[1].cues[0].start).toBeGreaterThan(one[one.length - 1].end);
+  });
+  it('phụ đề không thuộc video này thì không nhận bừa', () => {
+    const fake: Cue[] = []; for (let t = 3000, i = 0; t < 600000; i++) { const d = 800 + rnd() * 2800; fake.push(cue('f' + i, t, t + d)); t += d + 200 + rnd() * 5000; }
+    expect(placeParts([{ name: 'a', cues: one }, { name: 'b', cues: fake }], energy, 20, DUR)[1].how).toBe('guess');
+  });
+  it('nối thêm vào phụ đề đang có, và dò bản dịch theo nhịp phụ đề gốc', () => {
+    const r = placeParts([{ name: 'b', cues: reset(two, CUT) }], energy, 20, DUR, one);
+    expect(Math.abs(r[0].cues[0].start - two[0].start)).toBeLessThan(150); expect(r[0].cues[0].part).toBe(1);
+    const d = placeParts([{ name: '1', cues: one.slice(3) }, { name: '2', cues: reset(two.slice(1), CUT) }], energyOf(truth, 20), 20, DUR);
+    expect(Math.abs(d[1].cues[0].start - two[1].start)).toBeLessThan(150);
+  });
+  it('xếp theo số trong tên file', () => {
+    expect(byName([{ name: 'Phim CD10.srt' }, { name: 'phim cd2.srt' }, { name: 'Phim CD1.srt' }]).map((x) => x.name)).toEqual(['Phim CD1.srt', 'phim cd2.srt', 'Phim CD10.srt']);
+  });
+});
+
+describe('phụ đề từ tiếng nói', () => {
+  const say = (text: string, s = 0, per = 300, gap = 20, p = 0.99): Word[] => text.split(' ').map((t, i) => ({ t, s: s + i * per, e: s + (i + 1) * per - gap, p }));
+  it('ngắt theo dấu câu và khoảng lặng, giờ không đè nhau', () => {
+    const c = cuesFromWords([...say('We should leave before the storm arrives. He took the last train home yesterday.'), ...say('Stop right there!', 9000)], fit);
+    expect(c.map((x) => x.text)).toEqual(['We should leave before the storm arrives.', 'He took the last train home yesterday.', 'Stop right there!']);
+    c.slice(1).forEach((x, i) => expect(x.start).toBeGreaterThanOrEqual(c[i].end));
+    expect(Math.abs(c[2].start - 9000)).toBeLessThan(150);
+  });
+  it('câu rất dài vẫn vừa hai dòng, đủ chữ', () => {
+    const t = 'I told him that we could not keep going on like this anymore, but he still refused to listen to a single word I said and walked away into the night.';
+    const c = cuesFromWords(say(t), fit);
+    expect(c.map((x) => x.text).join(' ')).toBe(t);
+    for (const x of c) { const l = breakLines(x.text, fit); expect(l.length).toBeLessThanOrEqual(2); expect(Math.max(...l.map(weight))).toBeLessThanOrEqual(fit.maxLine); }
+  });
+  it('đánh dấu từ nghe chưa rõ', () => {
+    const w = say('Where is my pistol.'); w[3].p = 0.2;
+    expect(cuesFromWords(w, fit)[0].unsure).toEqual(['pistol']);
+    expect(cuesFromWords(say('Where is it.'), fit)[0].unsure).toBeUndefined();
+  });
+  it('tiếng Việt: hạ chữ hoa, chấm câu ở chỗ nghỉ dài', () => {
+    const w = tidyViet([...say('MÌNH ĐI THÔI', 1000), ...say('TRỜI SẮP MƯA', 3500)], 900);
+    expect(w.map((x) => x.t).join(' ')).toBe('Mình đi thôi. Trời sắp mưa.');
+    w.slice(1).forEach((x, i) => expect(x.s).toBeGreaterThanOrEqual(w[i].e));
+  });
+  it('tiếng Nhật, Trung không chèn dấu cách', () => {
+    const c = cuesFromWords([...'开放时间早上九点。'].map((t, i) => ({ t, s: i * 200, e: i * 200 + 190, p: 1, glue: true })), fit);
+    expect(c.map((x) => x.text).join('')).toBe('开放时间早上九点。');
+  });
+  it('bỏ đoạn lặp vô tận nhưng giữ lặp tự nhiên', () => {
+    expect(dropLoops(say('no '.repeat(40).trim())).length).toBeLessThanOrEqual(5);
+    expect(dropLoops(say('go go go now')).length).toBe(4);
+  });
+});
+
+describe('ghép hai lượt nghe', () => {
+  const say = (text: string, s = 0, p = 0.95): Word[] => text.split(' ').map((t, i) => ({ t, s: s + i * 300, e: s + i * 300 + 280, p }));
+  const txt = (w: Word[]) => w.map((x) => x.t).join(' ');
+  it('lấy chữ bản kỹ, giờ bản nháp, đánh dấu chỗ khác nhau', () => {
+    const w = mergeHeard(say('I will stay you here'), { s: 0, e: 2000, text: 'I will stab you here.' });
+    expect(txt(w)).toBe('I will stab you here.');
+    expect(w[2].s).toBe(600); expect(w[2].p).toBeLessThan(0.45); expect(w[3].p).toBe(1);
+  });
+  it('giữ lại câu mà bản kỹ bỏ sót', () => {
+    const w = mergeHeard([...say('Where are you?'), ...say('Pull over your vehicle.', 3000), ...say('Yes sir.', 6000)], { s: 0, e: 8000, text: 'Where are you? Yes sir.' });
+    expect(txt(w)).toBe('Where are you? Pull over your vehicle. Yes sir.');
+  });
+  it('chèn chữ bản nháp thiếu, giờ vẫn tăng dần', () => {
+    const w = mergeHeard([...say('Hey babe.'), ...say('Come here now.', 4000)], { s: 0, e: 6000, text: 'Hey babe. I got lost out there. Come here now.' });
+    expect(txt(w)).toBe('Hey babe. I got lost out there. Come here now.');
+    w.slice(1).forEach((x, i) => expect(x.s).toBeGreaterThanOrEqual(w[i].s)); expect(w[7].s).toBe(4000);
+  });
+  it('không tin lời bịa ra từ nhạc', () => {
+    expect(mergeHeard([], { s: 0, e: 9000, text: "I'm not going to be able to do that." })).toEqual([]);
+  });
+  it('nhận ra câu cụt và câu lặp', () => {
+    expect(looksBroken("What? It's insane. I don't")).toBe(true);
+    expect(looksBroken('Hold on a second. '.repeat(5))).toBe(true);
+    expect(looksBroken('No, no, no, no. Where are you?')).toBe(false);
   });
 });
 
