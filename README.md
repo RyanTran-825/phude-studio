@@ -75,6 +75,8 @@ Bảng lưu trong thư mục dữ liệu của app (`series/`). Nút *Xuất*, *
 
 Chọn *Sát nghĩa*, *Tự nhiên* hoặc *Hài, lầy*, và giọng Bắc, Nam hay trung tính. *Trau chuốt thêm một lượt* cho AI đọc lại bản nháp như lời diễn rồi viết lại câu còn mùi dịch (tốn gấp đôi lượt gọi). Câu bạn tự sửa được nhớ làm mẫu văn phong cho cả phim. Câu nào chưa ưng thì chọn nó và bấm *Gợi ý cách nói khác*. Lời dặn cho AI nằm ở `electron/style.ts`.
 
+Khi Gemini quá tải (lỗi 503, do phía Google), chọn *đổi sang model khác* cho nhanh hoặc *chờ đúng model này* để văn phong đều. Câu nào AI trả lại nguyên tiếng gốc thì app hỏi lại; vẫn không được thì tính là câu còn thiếu.
+
 ### Cả thư mục
 
 Nút **Cả thư mục** làm lần lượt mọi video trong một thư mục (kể cả thư mục con): lấy file .srt cùng tên hoặc phụ đề trong video, không có thì nghe từ âm thanh, rồi dịch và lưu. Cạnh mỗi video có `.vi.srt` để xem ngay và `.phude` để mở lại sửa. Dừng giữa chừng thì lần sau chọn lại thư mục để làm tiếp. Mức *Vừa làm vừa dùng máy* chạy ở ưu tiên thấp nhất và ít luồng hơn.

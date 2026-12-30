@@ -36,4 +36,26 @@ export function planTranslation(src: Cue[], targets: Cue[]) {
   };
   return plan;
 }
-export const untranslated = (src: Cue[], dst: DstCue[]) => { const has = new Set(dst.filter((d) => d.text.trim()).flatMap((d) => d.srcIds)); return src.filter((c) => !has.has(c.id)); };
+const wordsOf = (t: string) => t.toLowerCase().normalize('NFC').match(/[\p{L}\p{M}\p{N}']+/gu) ?? [];
+/**
+ * Bản dịch thực ra vẫn là tiếng gốc: câu tiếng Việt từ 4 chữ trở lên mà không có dấu nào, hoặc trùng gần hết chữ với câu gốc.
+ * Câu chỉ gồm tên riêng (chữ nào cũng viết hoa) thì được phép giữ nguyên.
+ */
+export function stillForeign(src: string, dst: string, to: string): boolean {
+  const d = wordsOf(dst), raw = dst.match(/[\p{L}\p{M}']+/gu) ?? [];
+  if (new Set(d).size < 3 || raw.every((w) => /^\p{Lu}/u.test(w))) return false;
+  if (to === 'vi' && d.length >= 4 && !/[ăâđêôơưàáạảãằắặẳẵầấậẩẫèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]/i.test(dst.normalize('NFC'))) return true;
+  const s = new Set(wordsOf(src));
+  return d.length >= 3 && d.filter((w) => s.has(w)).length / d.length >= 0.8;
+}
+/** Câu gốc chưa có bản dịch, kể cả câu "dịch" ra vẫn là tiếng gốc. Câu người dùng tự sửa thì luôn coi là xong. */
+export function untranslated(src: Cue[], dst: DstCue[], to = ''): Cue[] {
+  const byId = new Map(src.map((c) => [c.id, c])), group = new Map<string, DstCue[]>(), has = new Set<string>();
+  for (const d of dst) if (d.text.trim()) { const k = d.srcIds.join(); group.set(k, [...(group.get(k) ?? []), d]); }
+  for (const g of group.values()) {
+    const ids = g[0].srcIds;
+    if (to && !g.some((d) => d.mine) && stillForeign(ids.map((id) => byId.get(id)?.text ?? '').join(' '), g.map((d) => d.text).join(' '), to)) continue;
+    ids.forEach((id) => has.add(id));
+  }
+  return src.filter((c) => !has.has(c.id));
+}

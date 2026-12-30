@@ -9,14 +9,14 @@ import { call, on } from './native';
 import { LANGS, pref } from './Panels';
 
 const prefs = () => { const to = pref('to', 'vi'); return { engine: pref('engine', 'google'), from: pref('from', 'auto'), to, toName: LANGS.find((l) => l[0] === to)![1], model: pref('model', 'gemini-3.7-flash'), note: pref('note', ''), ...styleOf() }; };
-export const styleOf = () => ({ tone: pref('tone', 'natural'), accent: pref('accent', ''), polish: pref('polish', '1') === '1' });
+export const styleOf = () => ({ tone: pref('tone', 'natural'), accent: pref('accent', ''), polish: pref('polish', '1') === '1', onBusy: pref('onBusy', 'switch') });
 /** Gộp người nói vào phụ đề đang mở, không đụng tới chữ và giờ vừa được sửa. */
 const applySpeakers = (from: Cue[]) => { const m = new Map(from.map((c) => [c.id, c])); edit({ src: get().src.map((c) => { const n = m.get(c.id); return n?.who ? { ...c, ...(c.whoSet ? {} : { who: n.who, to: n.to }), joke: n.joke } : c; }) }, 'cast'); };
 
 async function recognise(as: 'cast' | 'translate') {
   const s = get(), series = current()!, p = prefs();
   const r = await identify({
-    src: s.src, seriesId: series.id, video: pref('castMedia', '1') === '1' && s.video ? s.video.path : null, duration: s.video?.duration ?? 0, toName: p.toName, vi: p.to === 'vi', note: p.note, model: p.model, as,
+    src: s.src, seriesId: series.id, video: pref('castMedia', '1') === '1' && s.video ? s.video.path : null, duration: s.video?.duration ?? 0, toName: p.toName, vi: p.to === 'vi', note: p.note, model: p.model, onBusy: p.onBusy, as,
     onWindow: (src) => applySpeakers(src),
   });
   if (r.brief) set({ brief: r.brief, dirty: true });

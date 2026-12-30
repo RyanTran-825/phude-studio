@@ -24,7 +24,7 @@ await app.evaluate(({ dialog, safeStorage }) => {
     if (text.includes('Bản nháp:\n')) { globalThis.sent.push({ kind: 'chuot', text }); return reply(JSON.parse(text.split('Bản nháp:\n')[1]).map((x) => ({ i: x.i, t: x.nhap }))); }
     const items = JSON.parse(text.split('Dữ liệu cần dịch:\n')[1]);
     globalThis.sent.push({ kind: 'dich', n: items.length, first: items[0], text });
-    return reply(items.map((x) => ({ i: x.i, t: `${x.say ?? 'không rõ'} | ${x.t}` })));
+    return reply(items.map((x) => ({ i: x.i, t: `${x.say ?? 'không rõ'} | đây là lời thoại tiếng Việt của câu số ${x.i}, nói cho dài ra một chút` })));
   };
 });
 const log = (...a) => console.log(...a), shot = (n) => page.screenshot({ path: path.join(D, `cast-${n}.png`) }), sent = () => app.evaluate(() => globalThis.sent);

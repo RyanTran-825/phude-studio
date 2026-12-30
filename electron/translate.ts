@@ -1,5 +1,6 @@
 import { Cancelled } from './ff';
-import { geminiGate, get, sleep, textOf } from './gemini';
+import { geminiGate, get, OnBusy, sleep, textOf } from './gemini';
+import { stillForeign } from '../src/core/units';
 import { Accent, styleGuide, Tone } from './style';
 
 export interface TranslateReq {
@@ -9,7 +10,7 @@ export interface TranslateReq {
   model?: string; note?: string;
   /** Bảng nhân vật, và người nói cùng cách xưng hô của từng dòng */
   cast?: string; say?: ({ who: string; say?: string; joke?: string } | null)[];
-  tone?: Tone; accent?: Accent;
+  tone?: Tone; accent?: Accent; onBusy?: OnBusy;
   /** Đọc lại bản nháp một lượt và viết lại câu còn mùi dịch */
   polish?: boolean;
   /** Số giây mỗi dòng hiện trên màn hình */
@@ -48,7 +49,7 @@ async function google(req: TranslateReq, signal: AbortSignal, onPart: (at: numbe
   }
 }
 
-interface Item { i: number; t: string; s?: number; who?: string; say?: string; joke?: string }
+interface Item { i: number; goc: string; s?: number; who?: string; say?: string; joke?: string }
 const LIST = { type: 'ARRAY', items: { type: 'OBJECT', properties: { i: { type: 'INTEGER' }, t: { type: 'STRING' } }, required: ['i', 't'] } };
 
 /** Phần chung cho cả dịch, trau chuốt và gợi ý câu khác. */
@@ -59,74 +60,81 @@ const setting = (req: TranslateReq) => [
   req.taste?.length ? `Người dùng đã tự sửa các câu sau. Đây là văn phong họ muốn, hãy học theo giọng và cách dùng từ:\n${req.taste.slice(-30).map(([a, b]) => `${a} → ${b}`).join('\n')}` : '',
   req.note ? `Yêu cầu riêng của người dùng, ưu tiên cao: ${req.note}` : '',
 ].filter(Boolean);
-const FIELDS = '"s" là số giây câu hiện trên màn hình: bản dịch nên dưới khoảng 17 ký tự cho mỗi giây, dài hơn thì nói gọn lại. "joke" là ghi chú về câu đùa.';
+const FIELDS = '"goc" là câu gốc, chỉ để đọc. "s" là số giây câu hiện trên màn hình: bản dịch nên dưới khoảng 17 ký tự cho mỗi giây, dài hơn thì nói gọn lại. "joke" là ghi chú về câu đùa.';
 
 async function gemini(req: TranslateReq, key: string, signal: AbortSignal, onPart: (at: number, t: string[]) => void, onStatus: (text: string, p: number) => void): Promise<string> {
   const SIZE = 45;
-  let at = 0, polish = !!req.polish, note = '';
-  const gate = geminiGate(key, req.model, signal, (t) => onStatus(t, at / req.lines.length));
+  let at = 0, polish = !!req.polish, fails = 0;
+  const rough: string[] = [];
+  const gate = geminiGate(key, req.model, signal, (t) => onStatus(t, at / req.lines.length), req.onBusy);
   const base = setting(req);
   const send = async (prompt: string[], rounds?: number) => {
     const text = textOf(await gate.send({ contents: [{ role: 'user', parts: [{ text: prompt.filter(Boolean).join('\n\n') }] }], generationConfig: { responseMimeType: 'application/json', responseSchema: LIST } }, 180000, rounds));
     try { return new Map<number, string>((JSON.parse(text) as any[]).map((x) => [Number(x.i), clean(String(x.t ?? ''))])); } catch { return new Map<number, string>(); }
   };
-  const items: Item[] = req.lines.map((t, i) => ({ i, t: clean(t), ...(req.secs?.[i] ? { s: +req.secs[i].toFixed(1) } : {}), ...(req.say?.[i] ?? {}) }));
+  const items: Item[] = req.lines.map((t, i) => ({ i, goc: clean(t), ...(req.secs?.[i] ? { s: +req.secs[i].toFixed(1) } : {}), ...(req.say?.[i] ?? {}) }));
   let tail: string[] = [];
-  const draft = (list: Item[], next: Item[]) => send([
+  /** Kết quả dùng được: có chữ và đúng là tiếng cần dịch */
+  const good = (x: Item, t?: string) => !!t && (req.from === req.to || !stillForeign(x.goc, t, req.to));
+  const draft = (list: Item[], next: Item[], again = false) => send([
     ...base,
     `Nhiệm vụ: dịch phụ đề sang ${req.toName}. Các câu nối tiếp nhau, hãy đọc cả đoạn trước khi viết.`,
-    `Mỗi mục vào phải có đúng một mục ra cùng số i. Không gộp, không tách, không thêm ghi chú. Đặt dấu câu đầy đủ, đúng chỗ ngắt nghỉ khi nói. ${FIELDS}`,
+    `Mỗi mục vào phải có đúng một mục ra cùng số i. t là bản dịch ${req.toName}, không bao giờ là câu gốc. Không gộp, không tách, không thêm ghi chú. Đặt dấu câu đầy đủ, đúng chỗ ngắt nghỉ khi nói. ${FIELDS}`,
+    again ? `Lần trước các câu này bị trả lại nguyên tiếng gốc hoặc bỏ trống. Lần này phải viết hẳn bằng ${req.toName}.` : '',
     tail.length ? `Các câu ngay trước đó (chỉ để hiểu ngữ cảnh, không dịch lại):\n${tail.join('\n')}` : '',
-    next.length ? `Các câu ngay sau đó (chỉ để hiểu ngữ cảnh, không dịch):\n${next.map((x) => `${x.who ? `[${x.who}] ` : ''}${x.t}`).join('\n')}` : '',
+    next.length ? `Các câu ngay sau đó (chỉ để hiểu ngữ cảnh, không dịch):\n${next.map((x) => `${x.who ? `[${x.who}] ` : ''}${x.goc}`).join('\n')}` : '',
     `Dữ liệu cần dịch:\n${JSON.stringify(list)}`,
   ]);
   const refine = (list: Item[], out: string[]) => send([
     ...base,
-    'Nhiệm vụ: biên tập lời thoại. "t" là câu gốc, "nhap" là bản nháp. Đọc thành tiếng cả đoạn "nhap" như diễn viên đang diễn, rồi viết lại những câu: nghe ra mùi dịch, dài dòng, đối đáp không ăn khớp, sai giọng nhân vật, sai xưng hô, sai ý, hoặc câu đùa không buồn cười. Câu đã ổn thì chép lại y nguyên.',
-    `Trả đủ mọi mục, đúng số i, t là lời thoại cuối cùng. ${FIELDS}`,
+    `Nhiệm vụ: biên tập lời thoại ${req.toName}. "nhap" là bản nháp cần biên tập, "goc" chỉ để đối chiếu ý. Đọc thành tiếng cả đoạn "nhap" như diễn viên đang diễn, rồi viết lại những câu: nghe ra mùi dịch, dài dòng, đối đáp không ăn khớp, sai giọng nhân vật, sai xưng hô, sai ý, hoặc câu đùa không buồn cười. Câu đã ổn thì chép lại y nguyên "nhap".`,
+    `Trả đủ mọi mục, đúng số i, t là lời thoại cuối cùng bằng ${req.toName}, tuyệt đối không trả lại hay sửa "goc". ${FIELDS}`,
     tail.length ? `Các câu ngay trước đó:\n${tail.join('\n')}` : '',
     `Bản nháp:\n${JSON.stringify(list.map((x, k) => ({ ...x, nhap: out[k] })))}`,
-  ], 1);
+  ], req.onBusy === 'wait' ? 5 : 1);
   for (let i = 0; i < items.length; i += SIZE) {
     at = i;
     const list = items.slice(i, i + SIZE), next = items.slice(i + SIZE, i + SIZE + 8);
     onStatus(`Đang dịch câu ${i + 1} đến ${i + list.length}`, i / items.length);
     const got = await draft(list, next);
     for (let r = 0; r < 2; r++) {
-      const missing = list.filter((x) => !got.get(x.i));
+      const missing = list.filter((x) => !good(x, got.get(x.i)));
       if (!missing.length) break;
-      (await draft(missing, [])).forEach((v, k) => got.set(k, v));
+      (await draft(missing, [], true)).forEach((v, k) => got.set(k, v));
     }
-    let out = list.map((x) => got.get(x.i) ?? '');
+    // Vẫn chưa ra thì để trống, tính là câu còn thiếu, thay vì giao câu tiếng gốc
+    let out = list.map((x) => (good(x, got.get(x.i)) ? got.get(x.i)! : ''));
     if (polish && out.some(Boolean)) {
       onStatus(`Đang trau chuốt câu ${i + 1} đến ${i + list.length}`, (i + list.length / 2) / items.length);
       try {
         const better = await refine(list, out);
-        out = out.map((t, k) => better.get(list[k].i) || t);
+        out = out.map((t, k) => { const b = better.get(list[k].i); return good(list[k], b) ? b! : t; });
+        fails = 0;
       } catch (e) {
-        // Lượt hai chỉ để hay hơn: hỏng thì vẫn giao bản nháp, và thôi không tốn lượt nữa
+        // Lượt hai chỉ để hay hơn: hỏng thì vẫn giao bản nháp; hỏng hai lần liền thì thôi, khỏi tốn lượt
         if (e instanceof Cancelled) { onPart(i, out); throw e; }
-        polish = false; note = ` Từ câu ${i + 1} trở đi chưa được trau chuốt vì Gemini báo lỗi.`;
+        rough.push(`${i + 1}-${i + list.length}`);
+        if (++fails >= 2) { polish = false; if (i + SIZE < items.length) rough.push(`${i + SIZE + 1}-${items.length}`); }
       }
     }
     onPart(i, out);
-    tail = list.slice(-8).map((x, k) => `${x.who ? `[${x.who}] ` : ''}${x.t} => ${out[out.length - Math.min(8, list.length) + k]}`);
+    tail = list.slice(-8).map((x, k) => `${x.who ? `[${x.who}] ` : ''}${x.goc} => ${out[out.length - Math.min(8, list.length) + k]}`);
   }
   const others = gate.others();
-  return (others.length ? `Có lúc ${gate.first} quá tải nên một phần do ${others.join(', ')} dịch.` : '') + note;
+  return (others.length ? `Có lúc ${gate.first} quá tải nên một phần do ${others.join(', ')} dịch, văn phong có thể kém hơn.` : '') + (rough.length ? ` Câu ${rough.join(', ')} chưa được trau chuốt vì Gemini báo lỗi.` : '');
 }
 
 export interface RephraseReq extends TranslateReq { now: string; before: string[]; after: string[] }
 /** Vài cách nói khác cho một câu, để người dùng chọn. */
 export async function rephrase(r: RephraseReq, key: string, signal: AbortSignal): Promise<string[]> {
   if (!key) throw new Error('Chưa có API key Gemini. Nhập key trong thẻ Dịch.');
-  const gate = geminiGate(key, r.model, signal, () => {});
+  const gate = geminiGate(key, r.model, signal, () => {}, r.onBusy);
   const text = textOf(await gate.send({
     contents: [{ role: 'user', parts: [{ text: [
       ...setting(r),
       `Nhiệm vụ: viết 5 cách nói khác nhau rõ rệt cho MỘT câu thoại, xếp từ sát ý đến phóng khoáng. Cả 5 đều phải đúng ý trong ngữ cảnh, đúng xưng hô, và ngắn gọn.`,
       r.before.length ? `Các câu trước:\n${r.before.join('\n')}` : '', r.after.length ? `Các câu sau:\n${r.after.join('\n')}` : '',
-      `Câu cần viết: ${JSON.stringify({ t: clean(r.lines[0]), ...(r.secs?.[0] ? { s: r.secs[0] } : {}), ...(r.say?.[0] ?? {}) })}`, `Bản hiện tại, đừng lặp lại: ${r.now}`,
+      `Câu cần viết: ${JSON.stringify({ goc: clean(r.lines[0]), ...(r.secs?.[0] ? { s: r.secs[0] } : {}), ...(r.say?.[0] ?? {}) })}`, `Bản hiện tại, đừng lặp lại: ${r.now}`,
     ].filter(Boolean).join('\n\n') }] }],
     generationConfig: { responseMimeType: 'application/json', responseSchema: { type: 'ARRAY', items: { type: 'STRING' } } },
   }));

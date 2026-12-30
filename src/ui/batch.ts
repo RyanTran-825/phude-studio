@@ -13,7 +13,7 @@ import { call, Cancel, on } from './native';
 export interface Row extends Found { on: boolean; state: 'wait' | 'run' | 'ok' | 'part' | 'bad'; note: string; unsure: number }
 export interface BatchOptions {
   asr: { langName: string; engine: string; careful: boolean };
-  tr: { engine: string; from: string; to: string; toName: string; model: string; note: string; tone?: string; accent?: string; polish?: boolean };
+  tr: { engine: string; from: string; to: string; toName: string; model: string; note: string; tone?: string; accent?: string; polish?: boolean; onBusy?: string };
   lang3: string; series: 'auto' | 'none' | string; media: boolean; output: 'srt' | 'video'; gentle: boolean;
 }
 interface State { open: boolean; rows: Row[]; running: boolean; label: string; p: number | null; began: number; summary: string }
@@ -68,7 +68,7 @@ async function one(r: Row, o: BatchOptions) {
     await call('writeText', file, JSON.stringify(p)); // giữ ngay, lỡ dừng thì lần sau khỏi nghe lại
     patchRow(r.path, { project: true });
   }
-  const miss = untranslated(p.src, p.dst);
+  const miss = untranslated(p.src, p.dst, o.tr.to);
   let extra = '', empty = 0, added = 0;
   if (o.tr.engine === 'gemini' && o.series !== 'none' && miss.length) {
     const sr = seriesById(p.series) ?? seriesById(o.series) ?? findSeries(useCast.getState().all, r.path) ?? startSeries(r.path);
@@ -77,7 +77,7 @@ async function one(r: Row, o: BatchOptions) {
       current = 'translate';
       try {
         if (stopped) throw new Cancel('Đã dừng');
-        const got = await identify({ src: p.src, seriesId: sr.id, video: o.media ? r.path : null, duration: v.duration, toName: o.tr.toName, vi: o.tr.to === 'vi', note: o.tr.note, model: o.tr.model, as: 'translate', onWindow: (src) => { p.src = src; if (stopped) throw new Cancel('Đã dừng'); } });
+        const got = await identify({ src: p.src, seriesId: sr.id, video: o.media ? r.path : null, duration: v.duration, toName: o.tr.toName, vi: o.tr.to === 'vi', note: o.tr.note, model: o.tr.model, onBusy: o.tr.onBusy, as: 'translate', onWindow: (src) => { p.src = src; if (stopped) throw new Cancel('Đã dừng'); } });
         added = got.added; p.brief = got.brief || p.brief;
       } finally { current = ''; await call('writeText', file, JSON.stringify(p)); }
     }
