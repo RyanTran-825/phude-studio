@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { absorb, castText, charOf, findSeries, GROUP, joinChar, markSpeakers, newSeries, relOf, sayOf, setRel, signOf, staleCues, titleOf, unitsOf, windowsOf } from '../src/core/cast';
+import { absorb, answerOf, castText, charOf, findSeries, GROUP, joinChar, markSpeakers, newSeries, relOf, sayOf, setRel, signOf, staleCues, titleOf, unitsOf, windowsOf } from '../src/core/cast';
 import type { Cue } from '../src/core/types';
 const cue = (id: string, start: number, text: string): Cue => ({ id, start, end: start + 900, text });
 const base = () => absorb(newSeries('Phim'), {
@@ -31,14 +31,17 @@ describe('bảng nhân vật', () => {
     expect(charOf(r.series, id(s, 'Tí'))).toMatchObject({ about: 'của tôi', gender: 'nam' });
     expect(relOf(r.series, id(s, 'Tí'), id(s, 'Thầy Ba'))!.self).toBe('em');
   });
-  it('sửa một chiều thì chiều kia theo; đã đặt khác đi thì giữ', () => {
+  it('hai chiều sửa riêng: tôi - cậu và tôi - ông', () => {
     let s = base(); const a = id(s, 'Tí'), b = id(s, 'Mận');
-    s = setRel(s, a, b, { self: 'tớ', call: 'cậu' }); expect(relOf(s, b, a)).toMatchObject({ self: 'cậu', call: 'tớ' });
-    s = setRel(s, b, a, { self: 'tớ' }); // Mận cũng xưng tớ
-    s = setRel(s, b, a, { call: 'cậu' });
-    s = setRel(s, a, b, { self: 'tớ', call: 'cậu' });
-    s = setRel(s, b, a, { self: 'mình' });
-    const back = relOf(s, a, b)!; expect(back.self).toBeTruthy();
+    s = setRel(s, a, b, { self: 'tôi' }); s = setRel(s, a, b, { call: 'cậu' });
+    expect(relOf(s, b, a)).toBeUndefined();
+    s = setRel(s, b, a, { self: 'tôi' }); s = setRel(s, b, a, { call: 'ông' });
+    expect(relOf(s, a, b)).toMatchObject({ self: 'tôi', call: 'cậu' }); expect(relOf(s, b, a)).toMatchObject({ self: 'tôi', call: 'ông' });
+  });
+  it('gợi ý chiều đáp hợp nghĩa', () => {
+    expect(answerOf({ self: 'con', call: 'thầy' })).toEqual({ self: 'thầy', call: 'con' });
+    expect(answerOf({ self: 'Tớ', call: 'cậu' })).toEqual({ self: 'Tớ', call: 'cậu' });
+    expect(answerOf({ self: 'tôi', call: 'ông' })).toEqual({ self: 'ông', call: '' });
   });
   it('gộp nhân vật trùng: câu cũ và cặp cũ trỏ sang người mới', () => {
     let s = base(); const a = id(s, 'Mận'), b = id(s, 'Tí');
@@ -53,14 +56,14 @@ describe('bảng nhân vật', () => {
     let src: Cue[] = [cue('1', 0, 'Good morning, sir.'), cue('2', 1000, 'Sit down.'), { ...cue('3', 2000, 'Hello.'), who: b, to: a, whoSet: true }, cue('4', 3000, 'Who?')];
     src = markSpeakers(src, s, unitsOf(src), { lines: [{ i: 0, from: 'Tí', to: 'Thầy Ba' }, { i: 1, from: 'Thầy Ba', to: 'Tí' }, { i: 2, from: 'Mận', to: 'Tí' }] });
     expect(src.map((c) => [c.who, c.to])).toEqual([[a, b], [b, a], [b, a], ['?', '?']]);
-    expect(sayOf(s, src[0])).toEqual({ who: 'Tí nói với Thầy Ba', say: 'xưng "con", gọi "thầy"' });
+    expect(sayOf(s, src[0])).toEqual({ who: 'Tí nói với Thầy Ba', say: 'xưng "con", gọi người nghe là "thầy"' });
     expect(sayOf(s, src[3])).toBeNull();
     src = src.map((c) => ({ ...c, said: signOf(s, c) }));
     const dst = src.map((c) => ({ ...c, id: 'd' + c.id, srcIds: [c.id], ...(c.id === '3' ? { mine: true } : {}) }));
     expect(staleCues(s, src, dst)).toEqual([]);
     s = setRel(s, a, b, { self: 'em' });
-    expect(staleCues(s, src, dst).map((c) => c.id)).toEqual(['1', '2']);
-    expect(castText(s)).toContain('Tí nói với Thầy Ba: tự xưng "em", gọi người nghe là "thầy"');
+    expect(staleCues(s, src, dst).map((c) => c.id)).toEqual(['1']);
+    expect(castText(s)).toContain('Tí nói với Thầy Ba: xưng "em", gọi người nghe là "thầy"');
   });
   it('phim dài được chia khúc, không mất câu', () => {
     const u = unitsOf(Array.from({ length: 900 }, (_, i) => cue('c' + i, i * 4000, `Line ${i}.`))), w = windowsOf(u);

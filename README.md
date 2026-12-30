@@ -62,7 +62,7 @@ App desktop Windows để chèn, dịch, căn giờ phụ đề và thêm thuy�
 Dành cho phim nhiều tập, dịch bằng Gemini. Mỗi phim có một bảng dùng chung cho mọi tập: nhân vật (tên, ảnh, giới tính, mô tả) và cách xưng hô của từng cặp, theo từng chiều. App nhận ra tập khác của cùng phim qua tên file.
 
 - *Nhận diện nhân vật* (hoặc bấm *Dịch*, app tự làm trước): AI xác định từng câu ai nói với ai, thêm nhân vật và cặp còn thiếu kèm ảnh cắt từ phim. AI chỉ thêm, không sửa thứ đã có trong bảng.
-- Sửa ngay tại câu đang chọn (ai nói, nói với ai, xưng gì, gọi gì) hoặc trong nút **Nhân vật**. Sửa một chiều thì chiều đáp lại đổi theo.
+- Sửa ngay tại câu đang chọn (ai nói, nói với ai, xưng gì, gọi gì) hoặc trong nút **Nhân vật**. Hai chiều của một cặp sửa riêng, có nút gợi ý điền chiều đáp.
 - Đổi xưng hô xong, bấm *Dịch lại n câu* để chỉ dịch lại những câu bị ảnh hưởng. Câu đã tự sửa chữ được giữ nguyên.
 
 Bảng lưu trong thư mục dữ liệu của app (`series/`).

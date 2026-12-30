@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Char, charOf, dropChar, dropPair, GROUP, joinChar, Rel, relOf, Series, setRel, staleCues } from '../core/cast';
+import { answerOf, Char, charOf, dropChar, dropPair, GROUP, joinChar, Rel, relOf, Series, setRel, staleCues } from '../core/cast';
 import { newId } from '../core/types';
 import { clock, get, guard, set, toast, useApp } from './store';
 import { patchChar, putSeries, removeSeries, setSpeaker, shrink, startSeries, useCast, useSeries, useThis } from './cast';
@@ -19,6 +19,15 @@ export function RelInputs({ s, from, to, focus }: { s: Series; from: string; to:
     <span className="rel-in">xưng <input list="xungho" autoFocus={focus} aria-label="Tự xưng" value={r?.self ?? ''} onChange={(e) => put({ self: e.target.value })} />
       gọi <input list="xungho" aria-label="Gọi người nghe" value={r?.call ?? ''} onChange={(e) => put({ call: e.target.value })} /></span>
   );
+}
+
+/** Gợi ý điền chiều đáp; chỉ làm khi bấm. */
+function Answer({ s, from, to }: { s: Series; from: string; to: string }) {
+  const r = relOf(s, from, to), q = relOf(s, to, from);
+  if (!r?.self || !r.call) return null;
+  const a = answerOf(r), w = [a.self && `xưng ${a.self}`, a.call && `gọi ${a.call}`].filter(Boolean).join(' ');
+  if (!w || ((!a.self || a.self === q?.self) && (!a.call || a.call === q?.call))) return null;
+  return <button className="link answer" onClick={() => putSeries(setRel(s, to, from, { ...(a.self ? { self: a.self } : {}), ...(a.call ? { call: a.call } : {}) }))}>Điền chiều đáp: {w}</button>;
 }
 
 function Crop({ url, onDone, onClose }: { url: string; onDone: (img: string) => void; onClose: () => void }) {
@@ -85,6 +94,7 @@ function Pair({ s, a, b }: { s: Series; a: Char; b: Char }) {
       <p><Face c={a} size={24} /><b>{a.name}</b> nói với <Face c={b} size={24} /><b>{b.name}</b></p><RelInputs s={s} from={a.id} to={b.id} />
       <button className="icon" title="Bỏ cặp này" onClick={() => putSeries(dropPair(s, a.id, b.id))}><Icon n="x" /></button>
       <p className="back"><b>{b.name}</b> đáp lại</p><RelInputs s={s} from={b.id} to={a.id} />
+      <Answer s={s} from={a.id} to={b.id} />
       <input className="pair-note" placeholder="Ngoại lệ, ví dụ: lúc cãi nhau thì mày tao" value={r?.note ?? ''} onChange={(e) => putSeries(setRel(setRel(s, a.id, b.id, { note: e.target.value }), b.id, a.id, { note: e.target.value }))} />
       {fresh && <button className="link ok-link" onClick={() => putSeries(approve(s, (x) => (x.from === a.id && x.to === b.id) || (x.from === b.id && x.to === a.id), () => false))}>AI thêm, bấm nếu đúng</button>}
     </div>
@@ -147,7 +157,8 @@ export function SpeakerRow({ id }: { id: string }) {
     <div className="speaker"><Words />
       <div className="editor-row"><Face c={a} size={28} /><select aria-label="Người nói" value={a?.id ?? ''} onChange={pickOne('who')}><option value="">Chưa rõ ai nói</option>{opts}<option value="+">Thêm nhân vật mới</option></select>
         <span className="muted">nói với</span><select aria-label="Người nghe" value={to ?? ''} onChange={pickOne('to')}><option value="">Chưa rõ</option><option value={GROUP}>Nhiều người</option>{opts}<option value="+">Thêm nhân vật mới</option></select></div>
-      {a && to && a.id !== to && <RelInputs s={s} from={a.id} to={to} />}
+      {a && to && a.id !== to && <><RelInputs s={s} from={a.id} to={to} />
+        {to !== GROUP && <><span className="muted">{charOf(s, to)!.name} đáp lại</span><RelInputs s={s} from={to} to={a.id} /><Answer s={s} from={a.id} to={to} /></>}</>}
       {stale.length > 0 && <button className="link" disabled={!!busy} onClick={() => translateCues(stale)}>Dịch lại {stale.length} câu dùng xưng hô cũ</button>}
     </div>
   );

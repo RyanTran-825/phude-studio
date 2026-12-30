@@ -31,17 +31,17 @@ export const byNameIn = (s: Series, name: string): Char | undefined => {
   return k ? s.chars.find((c) => [c.name, c.vi ?? '', ...(c.alias ?? '').split(/[,;/]/)].some((x) => norm(x) === k)) : undefined;
 };
 export const relOf = (s: Series, from?: string, to?: string) => { const a = live(s, from), b = live(s, to); return s.rels.find((r) => r.from === a && r.to === b); };
-const mirror = (r: Rel | undefined, q: Pick<Rel, 'self' | 'call'>) => !!r && r.self === q.call && r.call === q.self;
-
-/** Sửa một chiều. Chiều ngược lại đi theo, trừ khi người dùng đã đặt nó khác đi. */
-export function setRel(s: Series, from: string, to: string, p: Partial<Rel>, auto = false): Series {
-  const old = relOf(s, from, to), now: Rel = { from, to, self: '', call: '', ...old, ...p, auto: auto || undefined };
-  const back = to === GROUP ? undefined : relOf(s, to, from);
-  const follow = to !== GROUP && (p.self != null || p.call != null) && (!back || back.auto || (old ? mirror(back, old) : !back.self && !back.call));
-  const rels = s.rels.filter((r) => r !== old && !(follow && r === back));
-  rels.push(now);
-  if (follow) rels.push({ ...back, from: to, to: from, self: now.call, call: now.self, auto: auto || undefined });
-  return { ...s, rels };
+/** Từ chỉ dùng được một phía: "tôi" không gọi được người khác, "cậu" không dùng để tự xưng. */
+const ONE_SIDED = new Set(['tôi', 'tớ', 'mình', 'tao', 'ta', 'tui', 'tại hạ', 'cậu', 'bạn', 'mày', 'ngươi', 'ngài', 'nhóc', 'các hạ', 'i', 'me', 'you']);
+/** Gợi ý cho chiều đáp: con - thầy thành thầy - con; tớ - cậu vẫn là tớ - cậu; phần không suy ra được để trống. */
+export function answerOf(r: Pick<Rel, 'self' | 'call'>): Pick<Rel, 'self' | 'call'> {
+  const one = (w: string) => ONE_SIDED.has(w.trim().toLowerCase());
+  return one(r.self) && one(r.call) ? { self: r.self, call: r.call } : { self: one(r.call) ? '' : r.call, call: one(r.self) ? '' : r.self };
+}
+/** Sửa đúng một chiều. Chiều đáp lại không bao giờ tự đổi theo. */
+export function setRel(s: Series, from: string, to: string, p: Partial<Rel>): Series {
+  const old = relOf(s, from, to), now: Rel = { from, to, self: '', call: '', ...old, ...p, auto: undefined };
+  return { ...s, rels: old ? s.rels.map((r) => (r === old ? now : r)) : [...s.rels, now] };
 }
 export const dropPair = (s: Series, a: string, b: string): Series => ({ ...s, rels: s.rels.filter((r) => !((r.from === a && r.to === b) || (r.from === b && r.to === a))) });
 export const dropChar = (s: Series, id: string): Series => ({ ...s, chars: s.chars.filter((c) => c.id !== id), rels: s.rels.filter((r) => r.from !== id && r.to !== id) });
@@ -88,12 +88,10 @@ export function absorb(s: Series, scan: Scan): { series: Series; added: string[]
   for (const p of scan.pairs ?? []) {
     const a = byNameIn(out, p.from ?? ''), b = isGroup(p.to) ? GROUP : byNameIn(out, p.to ?? '')?.id;
     if (!a || !b || a.id === b || !p.self?.trim() || !p.call?.trim() || relOf(out, a.id, b)) continue;
-    const back = b === GROUP ? undefined : relOf(out, b, a.id);
-    out = back ? { ...out, rels: [...out.rels, { from: a.id, to: b, self: back.auto ? p.self.trim() : back.call, call: back.auto ? p.call.trim() : back.self, auto: true }] }
-      : { ...out, rels: [...out.rels, { from: a.id, to: b, self: p.self.trim(), call: p.call.trim(), auto: true }] };
+    out.rels = [...out.rels, { from: a.id, to: b, self: p.self.trim(), call: p.call.trim(), auto: true }];
   }
-  // Cặp chỉ có một chiều: chiều kia là đảo lại
-  for (const r of [...out.rels]) if (r.to !== GROUP && !relOf(out, r.to, r.from)) out.rels = [...out.rels, { from: r.to, to: r.from, self: r.call, call: r.self, auto: true }];
+  // Cặp chỉ có một chiều: gợi ý chiều kia
+  for (const r of [...out.rels]) if (r.to !== GROUP && !relOf(out, r.to, r.from)) out.rels = [...out.rels, { from: r.to, to: r.from, ...answerOf(r), auto: true }];
   return { series: out, added };
 }
 const isGroup = (n?: string) => /^(nhóm|nhiều người|mọi người|khán giả|group|all)$/i.test((n ?? '').trim());
@@ -112,12 +110,13 @@ export function markSpeakers(src: Cue[], s: Series, units: Unit[], scan: Scan): 
 
 // ---------- Dùng khi dịch ----------
 const show = (c?: Char) => (c ? c.name + (c.vi && norm(c.vi) !== norm(c.name) ? ` (bản dịch gọi là "${c.vi}")` : '') : '');
+const words = (r: Rel) => [r.self && `xưng "${r.self}"`, r.call && `gọi người nghe là "${r.call}"`].filter(Boolean).join(', ');
 export function castText(s: Series): string {
   if (!s.chars.length) return '';
   const nm = (id: string) => (id === GROUP ? 'nhiều người' : charOf(s, id)?.name ?? '');
   return [
     'Nhân vật:', ...s.chars.map((c) => `- ${show(c)}${c.alias ? `, còn gọi là ${c.alias}` : ''}${c.gender ? `, ${c.gender}` : ''}${c.about ? `: ${c.about}` : ''}`),
-    'Cách xưng hô, bắt buộc theo:', ...s.rels.filter((r) => (r.self || r.call) && nm(r.from) && nm(r.to)).map((r) => `- ${nm(r.from)} nói với ${nm(r.to)}: tự xưng "${r.self}", gọi người nghe là "${r.call}"${r.note ? ` (${r.note})` : ''}`),
+    'Cách xưng hô, bắt buộc theo:', ...s.rels.filter((r) => (r.self || r.call) && nm(r.from) && nm(r.to)).map((r) => `- ${nm(r.from)} nói với ${nm(r.to)}: ${words(r)}${r.note ? ` (${r.note})` : ''}`),
   ].join('\n');
 }
 /** Dấu vết xưng hô một câu đang dùng, để biết câu nào cũ khi bảng thay đổi. */
@@ -129,7 +128,7 @@ export function sayOf(s: Series, c?: Cue): { who: string; say?: string } | null 
   const a = c && charOf(s, c.who);
   if (!a) return null;
   const b = c!.to === GROUP ? 'nhiều người' : charOf(s, c!.to)?.name, r = relOf(s, c!.who, c!.to);
-  return { who: a.name + (b ? ` nói với ${b}` : ''), ...(r && (r.self || r.call) ? { say: `xưng "${r.self}", gọi "${r.call}"${r.note ? `, ${r.note}` : ''}` } : {}) };
+  return { who: a.name + (b ? ` nói với ${b}` : ''), ...(r && (r.self || r.call) ? { say: `${words(r)}${r.note ? `, ${r.note}` : ''}` } : {}) };
 }
 /** Câu đã dịch theo xưng hô khác bảng hiện tại. Bỏ qua câu người dùng tự sửa chữ. */
 export function staleCues(s: Series, src: Cue[], dst: DstCue[]): Cue[] {
