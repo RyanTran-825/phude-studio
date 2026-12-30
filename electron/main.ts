@@ -6,7 +6,8 @@ import path from 'node:path';
 import { matchFolder } from '../src/core/folder';
 import { analyzeAudio, Cancelled, pace, probe, run, running } from './ff';
 import { CastReq, scanCast } from './cast';
-import { translate, TranslateReq } from './translate';
+import { checkUpdate, downloadUpdate, installUpdate } from './update';
+import { rephrase, RephraseReq, translate, TranslateReq } from './translate';
 import { cachedClips, listVoices, synthesize, TtsItem } from './tts';
 import { asrInfo, Engine, freeOf, removeModel, setModelRoot, transcribe } from './asr';
 import { buildDubTrack, detectEncoders, ExportJob, runExport } from './export';
@@ -70,6 +71,7 @@ const FILTERS = {
   video: [{ name: 'Video', extensions: VIDEO }, { name: 'Tất cả', extensions: ['*'] }],
   sub: [{ name: 'Phụ đề', extensions: ['srt', 'vtt', 'ass', 'ssa', 'txt'] }],
   project: [{ name: 'Dự án PhuDe Studio', extensions: ['phude'] }],
+  series: [{ name: 'Bảng nhân vật PhuDe Studio', extensions: ['bangnv'] }],
   srt: [{ name: 'SubRip', extensions: ['srt'] }],
   mp4: [{ name: 'MP4', extensions: ['mp4'] }],
   mkv: [{ name: 'Matroska', extensions: ['mkv'] }],
@@ -144,6 +146,17 @@ handle('frame', async (video: string, ms: number) => {
     return 'data:image/jpeg;base64,' + (await fs.readFile(out)).toString('base64');
   } finally { await fs.rm(out, { force: true }); }
 });
+handle('rephrase', (r: RephraseReq) => job('rephrase', async (s) => rephrase(r, await readKey(), s)));
+handle('exists', async (f: string) => !!(await fs.stat(f).catch(() => null)));
+/** Nối vài câu thoại thành một mẫu giọng ngắn. ranges: [bắt đầu, kết thúc] tính bằng ms. */
+handle('voice', async (video: string, ranges: [number, number][]) => {
+  const out = path.join(app.getPath('temp'), `phude-giong-${Date.now()}.aac`);
+  try {
+    await run(['-v', 'error', '-y', ...ranges.flatMap(([a, b]) => ['-ss', (a / 1000).toFixed(3), '-t', ((b - a) / 1000).toFixed(3), '-i', video]),
+      '-filter_complex', `${ranges.map((_, i) => `[${i}:a:0]aresample=16000,aformat=channel_layouts=mono[a${i}]`).join(';')};${ranges.map((_, i) => `[a${i}]`).join('')}concat=n=${ranges.length}:v=0:a=1,dynaudnorm=f=200:p=0.8[o]`, '-map', '[o]', '-c:a', 'aac', '-b:a', '40k', '-f', 'adts', out]);
+    return 'data:audio/aac;base64,' + (await fs.readFile(out)).toString('base64');
+  } finally { await fs.rm(out, { force: true }); }
+});
 handle('pickImage', async () => {
   const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'Ảnh', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'] }] });
   if (r.canceled) return null;
@@ -152,6 +165,10 @@ handle('pickImage', async () => {
   return `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,${(await fs.readFile(f)).toString('base64')}`;
 });
 const seriesFile = (id: string) => { if (!/^\w+$/.test(id)) throw new Error('Mã bảng không hợp lệ'); return data('series', id + '.json'); };
+handle('version', () => app.getVersion());
+handle('updateCheck', () => checkUpdate());
+handle('updateDownload', () => job('update', (s) => downloadUpdate(s, (label, p) => send('progress', 'update', label, p))));
+handle('updateInstall', () => installUpdate());
 handle('seriesAll', async () => {
   const out: unknown[] = [];
   for (const f of await fs.readdir(data('series')).catch(() => [] as string[]))

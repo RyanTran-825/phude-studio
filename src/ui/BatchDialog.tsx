@@ -6,6 +6,7 @@ import type { Found } from '../core/folder';
 import { Check, Group, Icon, Seg } from './bits';
 import { DinoProgress } from './Dino';
 import { useCast } from './cast';
+import { styleOf } from './translate';
 import { ASR_LANGS, AsrInfo, gb } from './Asr';
 import { keep, LANGS, pref } from './Panels';
 
@@ -40,7 +41,7 @@ export function BatchDialog() {
   const go = () => {
     for (const [k, v] of Object.entries({ asrLang: lang, asrMode: mode, engine, to, note, batchOut: output, batchSpeed: speed, castMedia: media ? '1' : '0' })) keep(k, v);
     const l = LANGS.find((x) => x[0] === to)!;
-    runBatch({ asr: { langName: lang, engine: eng, careful }, tr: { engine, from: 'auto', to, toName: l[1], model: pref('model', 'gemini-3.7-flash'), note }, lang3: l[2], series, media, output, gentle: speed === 'gentle' });
+    runBatch({ asr: { langName: lang, engine: eng, careful }, tr: { engine, from: 'auto', to, toName: l[1], model: pref('model', 'gemini-3.7-flash'), note, ...styleOf() }, lang3: l[2], series, media, output, gentle: speed === 'gentle' });
   };
   const close = () => { if (!running) useBatch.setState({ open: false }); };
   const review = (r: Row) => { if (dirty) return toast('Lưu dự án đang mở trước khi mở tập này.', 'error'); useBatch.setState({ open: false }); openProject(r.path.replace(/\.\w+$/, '') + '.phude'); };
@@ -64,6 +65,7 @@ export function BatchDialog() {
             </div>
             {engine === 'gemini' && <label className="field">Dặn thêm cho AI, dùng cho mọi tập<textarea rows={2} placeholder="Tên nhân vật, cách xưng hô" value={note} onChange={(e) => setNote(e.target.value)} /></label>}
             {engine === 'gemini' && <>
+              <p className="hint">Văn phong và lượt trau chuốt lấy theo thẻ Dịch.</p>
               <label className="field">Bảng nhân vật và xưng hô<select value={series} onChange={(e) => setSeries(e.target.value)}><option value="auto">Tự chọn theo tên phim, chưa có thì tạo mới</option>{all.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}<option value="none">Không dùng</option></select></label>
               {series !== 'none' && <><Check label="Cho AI xem hình và nghe tiếng để biết ai đang nói" value={media} onChange={setMedia} />
                 <p className="hint">{media ? 'App gửi bản video thu nhỏ kèm tiếng tới Gemini bằng key của bạn. ' : ''}Phim mới thì nên chạy một tập trước, sửa bảng cho đúng, rồi mới chạy các tập còn lại.</p></>}

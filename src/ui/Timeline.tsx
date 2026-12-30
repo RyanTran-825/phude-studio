@@ -1,3 +1,4 @@
+import { UpdateButton } from './Update';
 import { useEffect, useRef, useState } from 'react';
 import { clock, edit, endGesture, get, patchCue, set, useApp } from './store';
 import { Cue, DstCue, Track } from '../core/types';
@@ -224,7 +225,7 @@ export function Timeline() {
         onDoubleClick={(e) => { const h = hit(e.nativeEvent.offsetX, e.nativeEvent.offsetY); if (h) clock.playRange(h.start, h.end); }} />
       <div className="timeline-foot">
         <span className="hint">Kéo để dời câu, kéo mép để đổi giờ. Lăn chuột để cuộn, Ctrl + lăn để phóng. Giữ Alt để không hít vào mốc.</span>
-        <label className="inline">Phóng <input type="range" min={0} max={100} value={(Math.log(zoom / 2) / Math.log(250)) * 100} onChange={(e) => setPx(2 * 250 ** (+e.target.value / 100))} /></label>
+        <UpdateButton /><label className="inline">Phóng <input type="range" min={0} max={100} value={(Math.log(zoom / 2) / Math.log(250)) * 100} onChange={(e) => setPx(2 * 250 ** (+e.target.value / 100))} /></label>
       </div>
     </section>
   );

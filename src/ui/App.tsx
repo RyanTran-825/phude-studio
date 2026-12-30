@@ -36,7 +36,7 @@ async function drop(files: File[]) {
   const [proj] = is(/\.phude$/i), subs = is(/\.(srt|vtt|ass|ssa|txt)$/i);
   if (proj) return openProject(proj);
   const [vid] = paths.filter((p) => !subs.includes(p));
-  if (vid) await Promise.race([openVideo(vid), new Promise((r) => setTimeout(r, 1500))]);
+  if (vid && !(await openVideo(vid))) return;
   if (!subs.length) return;
   if (subs.length === 1) {
     if (!get().src.length) return openSource(subs[0]);

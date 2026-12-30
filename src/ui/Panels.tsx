@@ -12,7 +12,7 @@ import { useSlots } from './Player';
 import { AsrGroup } from './Asr';
 import { startSeries, useCast, useSeries, useThis } from './cast';
 import { Face, openCast, SpeakerRow } from './CastDialog';
-import { recogniseOnly, translateCues } from './translate';
+import { recogniseOnly, suggest, translateCues, useSuggestion } from './translate';
 import { staleCues } from '../core/cast';
 import { untranslated } from '../core/units';
 import { JobCard } from './Jobs';
@@ -83,6 +83,20 @@ function mergeSource(id: string) {
   edit({ src: mergeNext(s.src, id), dst: s.dst.map((d) => (d.srcIds.includes(next.id) ? { ...d, srcIds: [...new Set(d.srcIds.map((x) => (x === next.id ? id : x)))] } : d)) });
 }
 
+/** Câu dịch chưa ưng: xin AI vài cách nói khác, bấm để dùng. */
+function Suggest({ srcIds }: { srcIds: string[] }) {
+  const [list, setList] = useState<string[]>([]), [wait, setWait] = useState(false), key = srcIds.join(), now = useRef(key);
+  now.current = key;
+  useEffect(() => setList([]), [key]);
+  const ask = () => guard(async () => { setWait(true); try { const r = await suggest(srcIds); if (now.current === key) setList(r); } finally { setWait(false); } });
+  return (
+    <div className="suggest pad">
+      <button disabled={wait} onClick={ask}>{wait ? 'AI đang nghĩ' : list.length ? 'Gợi ý thêm' : 'Gợi ý cách nói khác'}</button>
+      {list.map((t) => <button key={t} className="idea" onClick={() => useSuggestion(srcIds, t)}>{t}</button>)}
+    </div>
+  );
+}
+
 export function CuePanel() {
   const src = useApp((s) => s.src), dst = useApp((s) => s.dst), sel = useApp((s) => s.sel), dub = useApp((s) => s.dub);
   const fam = useMemo(() => familyOf({ src, dst, sel }), [src, dst, sel]);
@@ -100,6 +114,7 @@ export function CuePanel() {
       {fam.src.map((c) => <CueEditor key={c.id} c={{ ...c, srcIds: [] }} track="src" />)}
       {range && fam.dst.length > 0 && <SplitBar parts={fam.dst} range={range} />}
       {fam.dst.map((c, i) => <CueEditor key={c.id} c={c} track="dst" index={fam.dst.length > 1 ? i + 1 : undefined} />)}
+      {fam.src.length > 0 && fam.dst.length > 0 && pref('engine', 'google') === 'gemini' && <Suggest srcIds={fam.src.map((c) => c.id)} />}
       <div className="editor-row pad">
         {fam.src.length > 0 && fam.dst.length === 0 && <button onClick={() => add('dst', fam.src[0].id)}>Thêm câu dịch</button>}
         {range && fam.dst.length > 0 && <button title="Bỏ khóa và chia lại giờ các phần này theo câu gốc" onClick={() => {
@@ -235,7 +250,7 @@ function CastBox() {
       {s && <>
         {s.chars.length > 0 && <div className="faces">{s.chars.slice(0, 12).map((c) => <button key={c.id} title={c.name} onClick={() => openCast(c.id)}><Face c={c} /></button>)}{s.chars.length > 12 && <span className="muted">+{s.chars.length - 12}</span>}</div>}
         <Check label="Cho AI xem hình và nghe tiếng để biết ai đang nói" value={media === '1'} onChange={(v) => setMedia(v ? '1' : '0')} />
-        <p className="hint">{media === '1' ? 'App gửi bản video thu nhỏ kèm tiếng và ảnh nhân vật tới Gemini bằng key của bạn. Tốn thêm hạn mức, nhận diện đúng hơn nhiều.' : 'Chỉ gửi lời thoại. AI đoán người nói theo nội dung nên hay nhầm hơn.'}{media === '1' && !video ? ' Chưa mở video nên lần này chỉ gửi lời thoại.' : ''}</p>
+        <p className="hint">{media === '1' ? 'App gửi bản video thu nhỏ kèm tiếng, ảnh và mẫu giọng nhân vật tới Gemini bằng key của bạn. Tốn thêm hạn mức, nhận diện đúng hơn nhiều.' : 'Chỉ gửi lời thoại. AI đoán người nói theo nội dung nên hay nhầm hơn.'}{media === '1' && !video ? ' Chưa mở video nên lần này chỉ gửi lời thoại.' : ''}</p>
         <div className="editor-row"><button onClick={() => openCast()}>Mở bảng</button>
           <button disabled={!src.length || !!busy} onClick={() => recogniseOnly(known === src.length)}>{known && known === src.length ? 'Nhận diện lại' : 'Nhận diện nhân vật'}</button></div>
         {fresh > 0 && <p className="warn">Có xưng hô do AI thêm, bạn chưa xem lại. <button className="link" onClick={() => openCast()}>Xem</button></p>}
@@ -249,12 +264,19 @@ function CastBox() {
 export function TranslatePanel() {
   const [engine, setEngine] = usePref('engine', 'google'), [from, setFrom] = usePref('from', 'auto'), [to, setTo] = usePref('to', 'vi');
   const [model, setModel] = usePref('model', 'gemini-3.7-flash'), [note, setNote] = usePref('note', '');
+  const [tone, setTone] = usePref('tone', 'natural'), [accent, setAccent] = usePref('accent', ''), [polish, setPolish] = usePref('polish', '1');
   const [hasKey, setHasKey] = useState(false), [key, setKey] = useState('');
   const src = useApp((s) => s.src), dst = useApp((s) => s.dst), fit = useApp((s) => s.fit), busy = useApp((s) => s.busy.translate);
   useEffect(() => { call('hasKey').then(setHasKey); }, []);
   const missing = useMemo(() => untranslated(src, dst), [src, dst]);
 
   const run = translateCues;
+  const again = () => {
+    if (!dst.length || missing.length === src.length) return run(src);
+    const own = new Set(dst.filter((d) => d.mine).flatMap((d) => d.srcIds)), n = own.size;
+    set({ ask: { title: 'Dịch lại toàn bộ?', body: `Bản dịch hiện tại sẽ bị thay. Có thể hoàn tác.${n ? ` Bạn đã tự sửa ${n} câu.` : ''}`, options: n
+      ? [{ label: 'Thay cả câu đã sửa', run: () => run(src) }, { label: 'Dịch lại, giữ câu đã sửa', primary: true, run: () => run(src.filter((c) => !own.has(c.id))) }] : [{ label: 'Dịch lại', primary: true, run: () => run(src) }] } });
+  };
   return (
     <>
       <AsrGroup />
@@ -265,6 +287,10 @@ export function TranslatePanel() {
           {hasKey ? <p className="editor-row"><span className="muted">Đã lưu API key (mã hóa trên máy).</span><button className="link" onClick={() => guard(async () => { await call('setKey', ''); setHasKey(false); })}>Xóa key</button></p>
             : <div className="editor-row"><input type="password" aria-label="API key Gemini" placeholder="Dán API key" value={key} onChange={(e) => setKey(e.target.value)} /><button disabled={!key.trim()} onClick={() => guard(async () => { await call('setKey', key.trim()); setKey(''); setHasKey(true); })}>Lưu key</button></div>}
           <label className="field">Model<input value={model} onChange={(e) => setModel(e.target.value.trim())} /></label>
+          <Seg label="Văn phong" value={tone} onChange={setTone} options={[['close', 'Sát nghĩa'], ['natural', 'Tự nhiên'], ['fun', 'Hài, lầy']]} />
+          {to === 'vi' && <label className="field">Giọng<select value={accent} onChange={(e) => setAccent(e.target.value)}><option value="">Trung tính</option><option value="bac">Miền Bắc</option><option value="nam">Miền Nam</option></select></label>}
+          <Check label="Trau chuốt thêm một lượt" value={polish === '1'} onChange={(v) => setPolish(v ? '1' : '0')} />
+          <p className="hint">AI đọc lại bản nháp như lời diễn rồi viết lại câu còn mùi dịch. Hay hơn, tốn gấp đôi lượt gọi. Câu bạn tự sửa cũng được dùng làm mẫu văn phong cho những lần dịch sau.</p>
           <label className="field">Dặn thêm cho AI<textarea rows={3} placeholder="Ví dụ: phim cổ trang; giữ nguyên tên món ăn" value={note} onChange={(e) => setNote(e.target.value)} /></label>
         </>}
         {engine === 'gemini' && <CastBox />}
@@ -273,7 +299,7 @@ export function TranslatePanel() {
           <label className="field">Sang<select value={to} onChange={(e) => setTo(e.target.value)}>{LANGS.map((l) => <option key={l[0]} value={l[0]}>{l[1]}</option>)}</select></label>
         </div>
         <div className="editor-row">
-          <button className="primary" disabled={!src.length || !!busy} onClick={() => (dst.length && missing.length < src.length ? set({ ask: { title: 'Dịch lại toàn bộ?', body: 'Bản dịch hiện tại sẽ bị thay. Có thể hoàn tác.', options: [{ label: 'Dịch lại', primary: true, run: () => run(src) }] } }) : run(src))}>Dịch {src.length || ''} câu</button>
+          <button className="primary" disabled={!src.length || !!busy} onClick={() => again()}>Dịch {src.length || ''} câu</button>
           {missing.length > 0 && missing.length < src.length && <button disabled={!!busy} onClick={() => run(missing)}>Dịch câu còn thiếu ({missing.length})</button>}
         </div>
         <JobCard job="translate" start="Đang gửi câu đầu tiên đi dịch" />

@@ -40,7 +40,7 @@ export const DEFAULT_MODEL = 'gemini-3.7-flash';
 export function geminiGate(key: string, model: string | undefined, signal: AbortSignal, onStatus: (text: string) => void) {
   const first = model || DEFAULT_MODEL, used = new Set<string>();
   let models = [...new Set([first, ...SPARE])];
-  const send = async (body: unknown, timeout?: number): Promise<any> => {
+  const send = async (body: unknown, timeout?: number, rounds = WAITS.length): Promise<any> => {
     const init = { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) };
     for (let round = 0; ; round++) {
       let last: HttpError | undefined;
@@ -62,7 +62,7 @@ export function geminiGate(key: string, model: string | undefined, signal: Abort
           onStatus('Gemini đang bận, thử model khác');
         }
       }
-      if (round >= WAITS.length) throw new Error(last?.status === 429
+      if (round >= rounds) throw new Error(last?.status === 429
         ? `Key Gemini đã hết lượt dùng. Chờ hạn mức làm mới, hoặc chuyển sang Google Dịch. ${last.message}`
         : 'Mọi model Gemini đều quá tải, đã thử lại nhiều lần trong khoảng 5 phút. Phần đã dịch vẫn được giữ: lát nữa bấm dịch tiếp, hoặc chuyển sang Google Dịch.');
       models = [first, ...models.filter((x) => x !== first)];
