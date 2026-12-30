@@ -1,7 +1,7 @@
 {
   "name": "phude-studio",
   "productName": "PhuDe Studio",
-  "version": "1.7.1",
+  "version": "1.9.0",
   "description": "Chèn, dịch, căn chỉnh phụ đề và thuyết minh AI cho video",
   "author": "RyanTran-825",
   "license": "MIT",
@@ -24,6 +24,7 @@
     "@vitejs/plugin-react": "^6.4.0",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11",
     "esbuild": "^0.28.2",
     "ffmpeg-static": "^5.3.0",
     "msedge-tts": "^2.1.1",
@@ -44,7 +45,7 @@
     "start": "npm run build && electron .",
     "test": "vitest run tests/core.test.ts tests/translate.test.ts tests/cast.test.ts",
     "test:e2e": "npm run build && node tests/e2e.mjs",
-    "dist": "npm run build && node scripts/fetch-win-bin.mjs && electron-builder --win"
+    "dist": "npm run build && node scripts/fetch-win-bin.mjs && electron-builder --win --publish never"
   },
   "build": {
     "appId": "com.ryantran.phudestudio",
@@ -93,6 +94,10 @@
         "name": "Dự án PhuDe Studio"
       }
     ],
-    "publish": null
+    "publish": {
+      "provider": "github",
+      "owner": "RyanTran-825",
+      "repo": "phude-studio"
+    }
   }
 }

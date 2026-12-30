@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { answerOf, Char, charOf, dropChar, dropPair, GROUP, joinChar, Rel, relOf, Series, setRel, staleCues } from '../core/cast';
 import { newId } from '../core/types';
 import { clock, get, guard, set, toast, useApp } from './store';
-import { patchChar, putSeries, removeSeries, setSpeaker, shrink, startSeries, useCast, useSeries, useThis } from './cast';
+import { exportSeries, importSeries, patchChar, playVoice, putSeries, removeSeries, setSpeaker, shrink, startSeries, useCast, useSeries, useThis, voiceFromCue, voiceFromEpisode } from './cast';
 import { translateCues } from './translate';
 import { Group, Icon, Seg } from './bits';
 import { call } from './native';
@@ -63,6 +63,11 @@ function Person({ s, c }: { s: Series; c: Char }) {
           <Face c={c} size={104} />
           <button className="link" onClick={() => guard(async () => { const u = await call<string | null>('pickImage'); if (u) put({ img: await shrink(u) }); })}>Chọn ảnh</button>
           <button className="link" disabled={!video} title="Lấy khung hình đang dừng trong trình phát" onClick={() => guard(async () => setFrame(await call<string>('frame', video!.path, clock.t)))}>Lấy từ video</button>
+          <div className="voice"><b>Giọng mẫu</b>
+            {c.voice ? <><button onClick={() => playVoice(c.voice!)}>Nghe</button>{c.voiceAuto && <button className="link ok-link" title="Máy tự cắt. Nghe thử, đúng người thì bấm" onClick={() => put({ voiceAuto: undefined })}>Đúng giọng</button>}</> : <span className="muted">Chưa có</span>}
+            <button className="link" disabled={!video?.acodec} title="Ưu tiên những câu bạn đã tự chọn người nói" onClick={() => guard(() => voiceFromEpisode(s, c.id))}>{c.voice ? 'Lấy lại' : 'Lấy từ tập này'}</button>
+            {c.voice && <button className="link" onClick={() => put({ voice: undefined, voiceAuto: undefined })}>Xóa</button>}
+          </div>
         </div>
         <div className="person-fields">
           <div className="two"><label className="field">Tên trong phim<input value={c.name} onChange={(e) => put({ name: e.target.value })} /></label>
@@ -100,6 +105,15 @@ function Pair({ s, a, b }: { s: Series; a: Char; b: Char }) {
     </div>
   );
 }
+function Terms({ s }: { s: Series }) {
+  const list = s.terms ?? [], put = (terms: Series['terms']) => putSeries({ ...s, terms }), [open, setOpen] = useState(false);
+  return (
+    <details className="terms" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}><summary>Từ riêng dịch thống nhất ({list.length})</summary>
+      {list.map((t, i) => <div className="term" key={i}><input aria-label="Từ gốc" value={t.src} onChange={(e) => put(list.map((x, k) => (k === i ? { ...x, src: e.target.value, auto: undefined } : x)))} /><span className="muted">dịch là</span><input aria-label="Bản dịch" value={t.vi} onChange={(e) => put(list.map((x, k) => (k === i ? { ...x, vi: e.target.value, auto: undefined } : x)))} /><button className="icon" title="Bỏ" onClick={() => put(list.filter((_, k) => k !== i))}><Icon n="x" /></button></div>)}
+      <div className="editor-row"><button onClick={() => put([...list, { src: '', vi: '' }])}>Thêm từ</button>{!!s.taste?.length && <span className="muted">Đã học {s.taste.length} câu bạn tự sửa. <button className="link" onClick={() => putSeries({ ...s, taste: [] })}>Quên hết</button></span>}</div>
+    </details>
+  );
+}
 const approve = (s: Series, rel: (r: Rel) => boolean, ch: (c: Char) => boolean): Series => ({ ...s, rels: s.rels.map((r) => (rel(r) ? { ...r, auto: undefined } : r)), chars: s.chars.map((c) => (ch(c) ? { ...c, auto: undefined } : c)) });
 
 export function CastDialog() {
@@ -116,7 +130,8 @@ export function CastDialog() {
       <Words />
       <header><h2>Bảng nhân vật</h2>
         <select aria-label="Phim" value={s?.id ?? ''} onChange={(e) => { useThis(e.target.value || null); useCast.setState({ pick: null }); }}><option value="">Chọn phim</option>{all.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-        <button onClick={() => { useThis(startSeries(videoPath).id); useCast.setState({ pick: null }); }}>Bảng mới</button><span className="grow" />
+        <button onClick={() => { useThis(startSeries(videoPath).id); useCast.setState({ pick: null }); }}>Bảng mới</button>
+        <button title="Nhập bảng do máy khác hoặc người khác gửi" onClick={importSeries}>Nhập</button>{s && <button title="Lưu bảng này thành file để chuyển máy hoặc chia sẻ" onClick={() => exportSeries(s)}>Xuất</button>}<span className="grow" />
         <button className="icon" aria-label="Đóng" onClick={close}><Icon n="x" /></button></header>
       {!s ? <Group title="Chưa chọn bảng"><p className="hint">Mỗi phim có một bảng, dùng chung cho mọi tập. Mở video rồi bấm "Bảng mới", app tự đặt tên theo phim.</p></Group> : <div className="cast-body">
         <aside>
@@ -128,6 +143,7 @@ export function CastDialog() {
           {c ? <Person key={c.id} s={s} c={c} /> : <>
             <div className="editor-row"><label className="field grow">Tên phim<input value={s.name} onChange={(e) => putSeries({ ...s, name: e.target.value })} /></label>
               <button className="link" onClick={() => set({ ask: { title: `Xóa bảng "${s.name}"?`, body: 'Mọi tập của phim này sẽ mất bảng nhân vật. Không hoàn tác được.', options: [{ label: 'Xóa bảng', run: () => guard(() => removeSeries(s.id)) }] } })}>Xóa bảng</button></div>
+            <Terms s={s} />
             {!pairs.length && <p className="hint">Chưa có cặp nào. Bấm "Nhận diện nhân vật" trong thẻ Dịch để AI tự lập bảng, hoặc tự thêm nhân vật bên trái.</p>}
             {pairs.map(([a, b]) => <Pair key={a.id + b.id} s={s} a={a} b={b} />)}
           </>}
@@ -159,6 +175,7 @@ export function SpeakerRow({ id }: { id: string }) {
         <span className="muted">nói với</span><select aria-label="Người nghe" value={to ?? ''} onChange={pickOne('to')}><option value="">Chưa rõ</option><option value={GROUP}>Nhiều người</option>{opts}<option value="+">Thêm nhân vật mới</option></select></div>
       {a && to && a.id !== to && <><RelInputs s={s} from={a.id} to={to} />
         {to !== GROUP && <><span className="muted">{charOf(s, to)!.name} đáp lại</span><RelInputs s={s} from={to} to={a.id} /><Answer s={s} from={a.id} to={to} /></>}</>}
+      {a && cue.whoSet && <button className="link" title="Cắt tiếng của đúng câu này làm mẫu, để các tập sau AI nhận ra giọng" onClick={() => guard(async () => { await voiceFromCue(s, cue); toast(`Đã lưu giọng mẫu của ${a.name}.`); })}>Dùng câu này làm giọng mẫu của {a.name}</button>}
       {stale.length > 0 && <button className="link" disabled={!!busy} onClick={() => translateCues(stale)}>Dịch lại {stale.length} câu dùng xưng hô cũ</button>}
     </div>
   );

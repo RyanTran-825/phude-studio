@@ -38,7 +38,21 @@ describe('Gemini quá tải', () => {
   it('bận mãi: báo rõ, giữ phần đã dịch', async () => {
     fake((_, n) => (n === 1 ? 200 : 503)); const r = go();
     await vi.runAllTimersAsync(); const x = await r.p;
-    expect(r.got).toHaveLength(30); expect(x.e!.message).toContain('quá tải');
+    expect(r.got).toHaveLength(45); expect(x.e!.message).toContain('quá tải');
+  });
+  it('trau chuốt: dùng bản đã sửa, thiếu câu nào giữ bản nháp; hỏng thì vẫn giao bản nháp', async () => {
+    const real = (body: any) => body.contents[0].parts[0].text as string;
+    const make = (fail: boolean) => { const seen: string[] = []; globalThis.fetch = (async (_u: any, init: any) => {
+      const t = real(JSON.parse(init.body)); seen.push(t);
+      if (t.includes('Bản nháp:\n')) { if (fail) return new Response('{}', { status: 503 }); const it = JSON.parse(t.split('Bản nháp:\n')[1]); return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(it.slice(1).map((x: any) => ({ i: x.i, t: 'Hay ' + x.i }))) }] } }] }); }
+      const it = JSON.parse(t.split('Dữ liệu cần dịch:\n')[1]); return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(it.map((x: any) => ({ i: x.i, t: 'Nháp ' + x.i }))) }] } }] });
+    }) as any; return seen; };
+    const run = async (fail: boolean) => { const seen = make(fail), got: string[] = []; const p = translate({ ...req, polish: true, tone: 'fun', accent: 'nam', taste: [['Hi.', 'Ê!']], brief: 'Phim hài.', secs: req.lines.map(() => 2) }, 'k', new AbortController().signal, (at, t) => t.forEach((x, i) => { got[at + i] = x; }), () => {}); const q = p.then((n) => n, (e) => 'LỖI ' + e); await vi.runAllTimersAsync(); return { seen, got, note: await q }; };
+    const a = await run(false);
+    expect(a.got[0]).toBe('Nháp 0'); expect(a.got[1]).toBe('Hay 1'); expect(a.got).toHaveLength(65);
+    for (const k of ['miền Nam', 'Hi. → Ê!', 'Phim hài.', 'hợp phim hài', '"s":2']) expect(a.seen[0]).toContain(k);
+    const b = await run(true);
+    expect(b.got).toHaveLength(65); expect(b.got[64]).toBe('Nháp 64'); expect(b.note).toContain('chưa được trau chuốt');
   });
   it('sai tên model thì báo ngay', async () => {
     fake(() => 404); const r = go(); await vi.runAllTimersAsync();

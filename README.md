@@ -5,6 +5,7 @@ App desktop Windows để chèn, dịch, căn giờ phụ đề và thêm thuy�
 ## Cài và chạy
 
 - **Dùng luôn (Windows 64 bit):** vào [trang Releases](https://github.com/RyanTran-825/phude-studio/releases/latest), tải file `PhuDe-Studio-Setup-....exe` rồi mở để cài. File chưa có chữ ký số nên Windows SmartScreen có thể hỏi; chọn *More info*, rồi *Run anyway*.
+- **Cập nhật:** từ bản 1.9.0, app tự báo khi GitHub có bản mới; bấm để tải và cài, app tự mở lại. Bản cũ hơn thì tải bộ cài mới và cài đè, không cần gỡ. Bảng nhân vật, cài đặt và mô hình nằm ở `%APPDATA%\PhuDe Studio` nên không mất.
 - **Chạy từ mã nguồn** (cần Node.js 22 trở lên):
 
   ```bash
@@ -65,13 +66,20 @@ Dành cho phim nhiều tập, dịch bằng Gemini. Mỗi phim có một bảng 
 - Sửa ngay tại câu đang chọn (ai nói, nói với ai, xưng gì, gọi gì) hoặc trong nút **Nhân vật**. Hai chiều của một cặp sửa riêng, có nút gợi ý điền chiều đáp.
 - Đổi xưng hô xong, bấm *Dịch lại n câu* để chỉ dịch lại những câu bị ảnh hưởng. Câu đã tự sửa chữ được giữ nguyên.
 
-Bảng lưu trong thư mục dữ liệu của app (`series/`).
+- **Giọng mẫu:** app cắt vài giây tiếng của mỗi nhân vật (từ câu AI chắc chắn hoặc câu bạn đã xác nhận) và gửi kèm ở các tập sau. Nghe thử trong bảng, sai người thì lấy lại hoặc chọn đúng câu rồi bấm *Dùng câu này làm giọng mẫu*.
+- **Từ riêng:** tên món, địa danh, câu cửa miệng được ghi lại để dịch giống nhau ở mọi tập.
+
+Bảng lưu trong thư mục dữ liệu của app (`series/`). Nút *Xuất*, *Nhập* chuyển bảng sang máy khác hoặc chia sẻ (file `.bangnv`, có cả ảnh, giọng mẫu và những câu bạn tự sửa).
+
+### Văn phong bản dịch (Gemini)
+
+Chọn *Sát nghĩa*, *Tự nhiên* hoặc *Hài, lầy*, và giọng Bắc, Nam hay trung tính. *Trau chuốt thêm một lượt* cho AI đọc lại bản nháp như lời diễn rồi viết lại câu còn mùi dịch (tốn gấp đôi lượt gọi). Câu bạn tự sửa được nhớ làm mẫu văn phong cho cả phim. Câu nào chưa ưng thì chọn nó và bấm *Gợi ý cách nói khác*. Lời dặn cho AI nằm ở `electron/style.ts`.
 
 ### Cả thư mục
 
 Nút **Cả thư mục** làm lần lượt mọi video trong một thư mục (kể cả thư mục con): lấy file .srt cùng tên hoặc phụ đề trong video, không có thì nghe từ âm thanh, rồi dịch và lưu. Cạnh mỗi video có `.vi.srt` để xem ngay và `.phude` để mở lại sửa. Dừng giữa chừng thì lần sau chọn lại thư mục để làm tiếp. Mức *Vừa làm vừa dùng máy* chạy ở ưu tiên thấp nhất và ít luồng hơn.
 
-Bình thường chỉ chữ phụ đề được gửi đi; tạo phụ đề từ âm thanh chạy hẳn trên máy. Ngoại lệ duy nhất: khi dịch bằng Gemini có dùng bảng nhân vật và bật *Cho AI xem hình và nghe tiếng*, app gửi bản video thu nhỏ (360p, 2 hình/giây) kèm tiếng và ảnh nhân vật tới Gemini bằng API key của bạn. Tắt ô đó thì chỉ gửi lời thoại.
+Bình thường chỉ chữ phụ đề được gửi đi; tạo phụ đề từ âm thanh chạy hẳn trên máy. Ngoại lệ duy nhất: khi dịch bằng Gemini có dùng bảng nhân vật và bật *Cho AI xem hình và nghe tiếng*, app gửi bản video thu nhỏ (360p, 2 hình/giây) kèm tiếng, ảnh và giọng mẫu nhân vật tới Gemini bằng API key của bạn. Tắt ô đó thì chỉ gửi lời thoại.
 
 ### Mô hình nghe
 
@@ -106,3 +114,11 @@ Linh vật của app, cùng hình với Dino ở portfolio. Dino chạy theo v�
 ## Giấy phép
 
 Mã nguồn: MIT. Bộ cài kèm `ffmpeg.exe` và `ffprobe.exe` (GPL), chạy như chương trình riêng, cùng sherpa-onnx (Apache 2.0), ONNX Runtime và Silero VAD (MIT). Mô hình tải thêm: Parakeet TDT 0.6B v3 của NVIDIA (CC BY 4.0), Cohere Transcribe (Apache 2.0), Zipformer tiếng Việt của zzasdf và Qwen3-ASR của Alibaba (Apache 2.0).
+
+## Ra bản mới
+
+1. Tăng `version` trong `package.json`, chạy `npm run dist`.
+2. Tạo release trên GitHub với tag `v` + số phiên bản (ví dụ `v1.9.0`), không để nháp hay pre-release.
+3. Đính kèm **cả hai** file trong `release/`: `PhuDe-Studio-Setup-<phiên bản>.exe` và `latest.yml`. Thiếu `latest.yml` thì app không thấy bản mới. Có thể kèm thêm `.exe.blockmap` để lần cập nhật sau chỉ tải phần thay đổi.
+
+`latest.yml` chứa mã kiểm tra của đúng file `.exe` đi cùng, nên không dùng lẫn giữa các bản hay các lần đóng gói.

@@ -106,18 +106,58 @@ export async function task<T>(job: string, label: string, fn: () => Promise<T>):
 export const guard = async (fn: () => Promise<unknown>) => { try { await fn(); } catch (e: any) { if (!(e instanceof Cancel)) toast(e.message ?? String(e), 'error'); } };
 
 // ---------- Video ----------
-export async function openVideo(path?: string | null) {
-  const f = path ?? (await call<string | null>('pick', 'video'));
-  if (!f) return;
+const BUSY: Record<string, string> = { asr: 'nghe phụ đề', translate: 'dịch', cast: 'nhận diện nhân vật', tts: 'tạo giọng đọc', export: 'xuất video' };
+/** Đang có việc chạy cho video hiện tại thì chưa đổi sang video khác, kẻo kết quả rơi nhầm chỗ. */
+export const occupied = (then = 'mở video khác') => { const k = Object.keys(BUSY).find((j) => get().busy[j]); if (k) toast(`Đang ${BUSY[k]} cho video này. Chờ xong hoặc bấm Dừng rồi hãy ${then}.`, 'error'); return !!k; };
+/** Phiên mới: bỏ phụ đề, bản dịch, tên file dự án của video cũ; giữ kiểu chữ và các cài đặt quen dùng. */
+function freshSession() {
+  set({ src: [], dst: [], parts: [], series: null, brief: undefined, file: null, sel: null, clips: {}, done: {}, dirty: false, tab: 'cue', style: { ...get().style, show: 'dst' } });
+  resetHistory();
+  clearTimeout(saveTimer); call('autosave', null).catch(() => {});
+}
+/** Mở video để làm. Trả về true khi video đã mở. Đang có phụ đề của video khác thì hỏi trước. */
+export async function openVideo(path?: string | null): Promise<boolean> {
+  if (occupied()) return false;
+  const f = path ?? (await call<string | null>('pick', 'video')), s = get();
+  if (!f) return false;
+  const started = async () => {
+    // Đã từng làm video này: mở lại dự án cũ thay vì làm từ đầu
+    const file = f.replace(/\.[^.\\/]+$/, '') + '.phude';
+    if (await call<boolean>('exists', file).catch(() => false)) toast('Video này đã có dự án lưu bên cạnh.', 'info', { label: 'Mở dự án đó', run: () => openProject(file) });
+  };
+  if ((!s.src.length && !s.dst.length) || !s.videoPath || s.videoPath === f) {
+    if (!s.src.length && !s.dst.length && s.videoPath !== f) freshSession();
+    const ok = await loadVideo(f);
+    if (ok && !get().src.length) started();
+    return ok;
+  }
+  return new Promise((done) => {
+    const fresh = async () => { if (await loadVideo(f, freshSession)) { started(); done(true); } else done(false); };
+    const save = async () => { await saveProject(); if (get().dirty) return done(false); await fresh(); };
+    const swap = { label: 'Chỉ đổi hình, giữ phụ đề', run: async () => { set({ file: null }); done(await loadVideo(f)); } };
+    set({ ask: { title: `Làm video "${baseName(f)}"?`, body: s.dirty ? 'Phụ đề của video đang mở chưa lưu.' : 'Phụ đề của video đang mở đã lưu, sẽ được đóng lại.', options: [swap,
+      ...(s.dirty ? [{ label: 'Không lưu, làm mới', run: fresh }, { label: 'Lưu rồi làm mới', primary: true, run: save }] : [{ label: 'Làm video mới', primary: true, run: fresh }])] } });
+  });
+}
+/** Việc nền của video trước còn chạy thì dừng hẳn rồi mới làm cho video mới. */
+async function settle(job: string) { if (get().busy[job]) call('cancel', job); while (get().busy[job]) await new Promise((r) => setTimeout(r, 40)); }
+/** before: chạy khi video đã đọc được, ngay trước khi thay. Video hỏng thì phiên cũ còn nguyên. */
+async function loadVideo(f: string, before?: () => void): Promise<boolean> {
   const info = await task('open', 'Đang mở video', () => call<VideoInfo>('openVideo', f));
-  if (!info) return;
+  if (!info) return false;
+  before?.();
   set({ video: info, videoPath: f, playSrc: f, peaks: null, energy: null, dirty: true });
   clock.set(0);
   if (!/^(aac|mp3|opus|vorbis|flac|pcm.*)$/.test(info.acodec ?? 'aac') || !/^(h264|vp8|vp9|av1|hevc)$/.test(info.vcodec)) makeProxy();
   const texts = info.subs.filter((s) => s.text);
   if (texts.length && !get().src.length)
     toast(`Video có sẵn ${texts.length} phụ đề bên trong.`, 'info', { label: 'Lấy làm phụ đề gốc', run: () => pickEmbedded(info) });
-  if (info.acodec) {
+  readSound(f, info);
+  return true;
+}
+async function readSound(f: string, info: VideoInfo) {
+  await settle('analyze');
+  if (info.acodec && get().videoPath === f) {
     const a = await task('analyze', 'Đang đọc âm thanh', () => call('analyze', f, info.duration));
     if (a && get().videoPath === f) set({ peaks: a.peaks, energy: a.energy });
   }
@@ -128,15 +168,16 @@ function pickEmbedded(info: VideoInfo) {
   if (texts.length === 1) return void load(texts[0].index);
   set({ ask: { title: 'Chọn phụ đề trong video', options: texts.map((s) => ({ label: [s.lang, s.title].filter(Boolean).join(', ') || `Phụ đề ${s.index + 1}`, run: () => load(s.index) })) } });
 }
-let proxying = false;
+let proxying = '';
 /** Trình phát không đọc được định dạng gốc: tạo bản xem trước nhẹ. Khi xuất vẫn dùng video gốc. */
 export async function makeProxy() {
   const v = get().video;
-  if (!v || proxying || get().playSrc !== v.path) return;
-  proxying = true;
+  if (!v || proxying === v.path || get().playSrc !== v.path) return;
+  proxying = v.path;
+  await settle('proxy');
   toast('Định dạng này không phát trực tiếp được, đang tạo bản xem trước. Khi xuất vẫn dùng video gốc.');
   const p = await task('proxy', 'Tạo bản xem trước', () => call<string>('proxy', v));
-  proxying = false;
+  if (proxying === v.path) proxying = '';
   if (p && get().videoPath === v.path) set({ playSrc: p });
 }
 
@@ -300,7 +341,7 @@ export const setDub = (p: Partial<DubSettings>, key = 'dub') => edit({ dub: { ..
 export const setFit = (p: Partial<FitOptions>) => edit({ fit: { ...get().fit, ...p } }, 'fit');
 
 // ---------- Dự án ----------
-const serialize = () => { const { src, dst, style, dub, fit, parts, series, videoPath } = get(); return JSON.stringify({ version: 1, videoPath, src, dst, style, dub, fit, parts, series } satisfies Project); };
+const serialize = () => { const { src, dst, style, dub, fit, parts, series, brief, videoPath } = get(); return JSON.stringify({ version: 1, videoPath, src, dst, style, dub, fit, parts, series, brief } satisfies Project); };
 export async function saveProject(as = false) {
   const s = get();
   const f = (!as && s.file) || (await call<string | null>('pickSave', 'project', (s.videoPath ? s.videoPath.replace(/\.[^.\\/]+$/, '') : 'Dự án mới') + '.phude'));
@@ -319,16 +360,17 @@ async function load(text: string, file: string | null) {
   set({
     src: p.src, dst: p.dst, videoPath: null, video: null, playSrc: null, peaks: null, energy: null, sel: null, clips: {}, done: {},
     style: { ...d, ...p.style, dst: { ...d.dst, ...p.style?.dst }, src: { ...d.src, ...p.style?.src } },
-    dub: { ...defaultDub(), ...p.dub }, fit: { ...defaultFit(), ...p.fit }, parts: p.parts ?? [], series: p.series ?? null, file,
+    dub: { ...defaultDub(), ...p.dub }, fit: { ...defaultFit(), ...p.fit }, parts: p.parts ?? [], series: p.series ?? null, brief: p.brief, file,
   });
   resetHistory();
-  if (p.videoPath) await openVideo(p.videoPath);
+  if (p.videoPath) await loadVideo(p.videoPath);
   set({ dirty: !file });
   const items = dubUnits(get().src, get().dst, get().dub).map((u) => clipKey(u, get().dub));
   const clips = await call<DubClip[]>('cachedClips', items);
   set({ clips: Object.fromEntries(clips.map((c) => [c.key, c])) });
 }
 export async function openProject(path?: string | null) {
+  if (occupied()) return;
   const f = path ?? (await call<string | null>('pick', 'project'));
   if (f) await guard(async () => load(await call('readText', f), f));
 }

@@ -14,6 +14,8 @@ export interface Cue {
   whoSet?: boolean;
   /** Cách xưng hô đã dùng ở lần dịch gần nhất */
   said?: string;
+  /** Ghi chú của AI: vì sao câu này là trò đùa */
+  joke?: string;
 }
 
 /** Một file phụ đề trong bộ nhiều phần; how: vì sao app đặt nó ở vị trí hiện tại */
@@ -137,6 +139,8 @@ export interface Project {
   parts: Part[];
   /** Bảng nhân vật của phim (lưu riêng, dùng chung nhiều tập) */
   series?: string | null;
+  /** AI tóm tắt tập phim cho lượt dịch */
+  brief?: string;
 }
 
 let counter = 0;

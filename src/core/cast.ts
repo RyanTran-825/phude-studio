@@ -2,11 +2,17 @@ import { Cue, DstCue, newId } from './types';
 import { isDialogue, sentences } from './fit';
 
 /** auto: do AI thêm, người dùng chưa xem lại. */
-export interface Char { id: string; name: string; vi?: string; alias?: string; gender?: 'nam' | 'nữ' | ''; about?: string; img?: string; auto?: boolean }
+export interface Char { id: string; name: string; vi?: string; alias?: string; gender?: 'nam' | 'nữ' | ''; about?: string; img?: string; auto?: boolean;
+  /** Mẫu giọng vài giây. voiceAuto: máy tự cắt, người dùng chưa nghe lại */
+  voice?: string; voiceAuto?: boolean }
+export interface Term { src: string; vi: string; auto?: boolean }
 /** Một chiều: from nói với to thì tự xưng self, gọi người kia là call. */
 export interface Rel { from: string; to: string; self: string; call: string; note?: string; auto?: boolean }
 /** Bảng nhân vật dùng chung cho mọi tập của một phim. moved: nhân vật đã gộp, mã cũ trỏ sang mã mới. */
-export interface Series { id: string; name: string; keys: string[]; chars: Char[]; rels: Rel[]; moved: Record<string, string> }
+export interface Series { id: string; name: string; keys: string[]; chars: Char[]; rels: Rel[]; moved: Record<string, string>;
+  terms?: Term[];
+  /** Câu người dùng tự sửa, [gốc, bản sửa]: mẫu văn phong cho các tập sau */
+  taste?: [string, string][] }
 
 export const UNKNOWN = '?', GROUP = 'all';
 export const norm = (s: string) => s.toLowerCase().normalize('NFC').replace(/\b(19|20)\d\d\b/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -50,7 +56,7 @@ export function joinChar(s: Series, from: string, into: string): Series {
   const a = s.chars.find((c) => c.id === from), b = s.chars.find((c) => c.id === into);
   if (!a || !b || a === b) return s;
   const names = [...(b.alias ?? '').split(','), a.name, ...(a.alias ?? '').split(',')].map((x) => x.trim()).filter((x) => x && norm(x) !== norm(b.name));
-  const c: Char = { ...b, img: b.img || a.img, about: b.about || a.about, gender: b.gender || a.gender, vi: b.vi || a.vi, alias: [...new Set(names)].join(', ') };
+  const c: Char = { ...b, img: b.img || a.img, ...(b.voice ? {} : { voice: a.voice, voiceAuto: a.voiceAuto }), about: b.about || a.about, gender: b.gender || a.gender, vi: b.vi || a.vi, alias: [...new Set(names)].join(', ') };
   const rels = [...s.rels];
   for (const r of s.rels) if (r.from === from || r.to === from) {
     rels.splice(rels.indexOf(r), 1);
@@ -60,11 +66,55 @@ export function joinChar(s: Series, from: string, into: string): Series {
   return { ...s, chars: s.chars.filter((x) => x.id !== from).map((x) => (x.id === into ? c : x)), rels, moved: { ...s.moved, [from]: into } };
 }
 
+// ---------- Chia sẻ ----------
+export const packSeries = (s: Series) => JSON.stringify({ kind: 'phude-series', version: 1, series: s });
+/** Đọc bảng do người khác gửi. Chỉ nhận đúng các trường đã biết; ảnh và tiếng phải nằm sẵn trong file, không trỏ ra mạng. */
+export function unpackSeries(text: string): Series {
+  let o: any;
+  try { o = JSON.parse(text); } catch { /* báo bên dưới */ }
+  const q = o?.series;
+  if (o?.kind !== 'phude-series' || !Array.isArray(q?.chars) || !Array.isArray(q?.rels)) throw new Error('File này không phải bảng nhân vật của PhuDe Studio.');
+  const t = (v: unknown, n = 300) => (typeof v === 'string' ? v.slice(0, n) : ''), opt = (v: unknown, n?: number) => t(v, n) || undefined, list = (v: unknown, n: number): any[] => (Array.isArray(v) ? v.slice(0, n) : []);
+  const media = (v: unknown, r: RegExp) => (typeof v === 'string' && v.length < 3e6 && r.test(v) ? v : undefined), ids = new Map<string, string>();
+  const chars: Char[] = list(q.chars, 500).filter((c) => c && typeof c.id === 'string').map((c) => {
+    const id = newId(); ids.set(c.id, id);
+    const voice = media(c.voice, /^data:audio\/\w+;base64,[\w+/=]+$/);
+    return { id, name: t(c.name) || 'Chưa đặt tên', vi: opt(c.vi), alias: opt(c.alias), gender: c.gender === 'nam' || c.gender === 'nữ' ? c.gender : '', about: opt(c.about, 1000), img: media(c.img, /^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/), auto: c.auto === true || undefined, ...(voice ? { voice, voiceAuto: c.voiceAuto === true || undefined } : {}) };
+  });
+  const rels: Rel[] = [];
+  for (const r of list(q.rels, 5000)) {
+    const from = ids.get(r?.from), to = r?.to === GROUP ? GROUP : ids.get(r?.to);
+    if (from && to && from !== to && !rels.some((x) => x.from === from && x.to === to)) rels.push({ from, to, self: t(r.self, 60), call: t(r.call, 60), note: opt(r.note), auto: r.auto === true || undefined });
+  }
+  const name = t(q.name) || 'Bảng nhập';
+  return { ...newSeries(name), keys: [...new Set([norm(name), ...list(q.keys, 20).map((k) => norm(t(k)))])].filter(Boolean), chars, rels,
+    terms: list(q.terms, 200).filter((x) => t(x?.src) && t(x?.vi)).map((x) => ({ src: t(x.src), vi: t(x.vi), auto: x.auto === true || undefined })),
+    taste: list(q.taste, 60).filter((x) => Array.isArray(x) && t(x[0]) && t(x[1])).map((x) => [t(x[0]), t(x[1])] as [string, string]) };
+}
+/** Gộp bảng nhận được vào bảng đang có: giữ mọi thứ của mình, chỉ lấy thêm chỗ còn thiếu. */
+export function mergeSeries(mine: Series, other: Series): Series {
+  const map = new Map<string, string>(), chars = [...mine.chars];
+  for (const c of other.chars) {
+    const i = chars.findIndex((x) => x === byNameIn({ ...mine, chars }, c.name)), old = chars[i];
+    if (!old) { chars.push(c); map.set(c.id, c.id); continue; }
+    map.set(c.id, old.id);
+    chars[i] = { ...old, vi: old.vi || c.vi, alias: old.alias || c.alias, gender: old.gender || c.gender, about: old.about || c.about, img: old.img || c.img, ...(old.voice ? {} : { voice: c.voice, voiceAuto: c.voiceAuto }) };
+  }
+  const rels = [...mine.rels];
+  for (const r of other.rels) {
+    const from = map.get(r.from)!, to = r.to === GROUP ? GROUP : map.get(r.to)!;
+    if (from !== to && !rels.some((x) => x.from === from && x.to === to)) rels.push({ ...r, from, to });
+  }
+  const terms = [...(mine.terms ?? []), ...(other.terms ?? []).filter((t) => !mine.terms?.some((x) => norm(x.src) === norm(t.src)))];
+  return { ...mine, chars, rels, terms, taste: mergeTaste(other.taste, mine.taste ?? []) };
+}
+
 // ---------- Nhận diện ----------
 export interface Scan {
   characters?: { name: string; vi?: string; gender?: string; about?: string; at?: string; box?: number[] }[];
   pairs?: { from: string; to: string; self: string; call: string }[];
-  lines?: { i: number; from: string; to: string }[];
+  lines?: { i: number; from: string; to: string; sure?: boolean }[];
+  brief?: string; jokes?: { i: number; why: string }[]; terms?: { src: string; vi: string }[];
 }
 export interface Unit { ids: string[]; start: number; end: number; text: string }
 export const unitsOf = (src: Cue[]): Unit[] => sentences(src).map((u) => ({ ids: u.map((c) => c.id), start: u[0].start, end: u[u.length - 1].end, text: u.map((c) => (isDialogue(c.text) ? c.text.replace(/\n/g, ' / ') : c.text.replace(/\s+/g, ' ').trim())).join(' ') }));
@@ -92,6 +142,9 @@ export function absorb(s: Series, scan: Scan): { series: Series; added: string[]
   }
   // Cặp chỉ có một chiều: gợi ý chiều kia
   for (const r of [...out.rels]) if (r.to !== GROUP && !relOf(out, r.to, r.from)) out.rels = [...out.rels, { from: r.to, to: r.from, ...answerOf(r), auto: true }];
+  const terms = [...(out.terms ?? [])];
+  for (const t of scan.terms ?? []) if (t.src?.trim() && t.vi?.trim() && terms.length < 200 && !terms.some((x) => norm(x.src) === norm(t.src)) && !byNameIn(out, t.src)) terms.push({ src: t.src.trim(), vi: t.vi.trim(), auto: true });
+  if (terms.length !== (out.terms?.length ?? 0)) out.terms = terms;
   return { series: out, added };
 }
 const isGroup = (n?: string) => /^(nhóm|nhiều người|mọi người|khán giả|group|all)$/i.test((n ?? '').trim());
@@ -105,18 +158,42 @@ export function markSpeakers(src: Cue[], s: Series, units: Unit[], scan: Scan): 
     const a = byNameIn(s, l.from ?? '')?.id ?? UNKNOWN, b = isGroup(l.to) ? GROUP : byNameIn(s, l.to ?? '')?.id ?? UNKNOWN;
     u.ids.forEach((id) => who.set(id, [a, b === a ? UNKNOWN : b]));
   }
-  return src.map((c) => { const w = who.get(c.id); return !w || c.whoSet ? c : { ...c, who: w[0], to: w[1] }; });
+  const joke = new Map((scan.jokes ?? []).flatMap((j) => (units[j.i]?.ids ?? []).map((id) => [id, j.why?.trim()] as const)));
+  return src.map((c) => { const w = who.get(c.id); return !w ? c : { ...c, ...(c.whoSet ? {} : { who: w[0], to: w[1] }), joke: joke.get(c.id) || undefined }; });
 }
+/** Chọn vài câu sạch của một người làm mẫu giọng: đủ dài, không sát người khác, tổng khoảng 10 giây. */
+export function voiceRanges(units: Unit[], mine: (u: Unit) => boolean): [number, number][] {
+  const ok = units.map((u, i) => ({ u, d: u.end - u.start, i })).filter(({ u, d, i }) => mine(u) && d >= 900 && d <= 7000
+    && (!i || mine(units[i - 1]) || u.start - units[i - 1].end >= 120) && (i === units.length - 1 || mine(units[i + 1]) || units[i + 1].start - u.end >= 120));
+  const out: [number, number][] = [];
+  let sum = 0;
+  for (const { u, d } of ok.sort((a, b) => b.d - a.d)) { if (out.length >= 4 || sum + d > 11000) continue; out.push([u.start, u.end]); sum += d; }
+  return sum >= 2000 ? out.sort((a, b) => a[0] - b[0]) : [];
+}
+/** Câu dịch người dùng tự sửa, ghép lại thành câu trọn vẹn cùng câu gốc. */
+export function tasteOf(src: Cue[], dst: DstCue[]): [string, string][] {
+  const byId = new Map(src.map((c) => [c.id, c])), seen = new Set<string>(), out: [string, string][] = [];
+  for (const d of dst) {
+    const k = d.srcIds.join();
+    if (!d.mine || !k || seen.has(k)) continue;
+    seen.add(k);
+    const a = d.srcIds.map((id) => byId.get(id)?.text ?? '').join(' ').replace(/\s+/g, ' ').trim(), b = dst.filter((x) => x.srcIds.join() === k).map((x) => x.text).join(' ').replace(/\s+/g, ' ').trim();
+    if (a && b && a.length < 300) out.push([a, b]);
+  }
+  return out;
+}
+export const mergeTaste = (old: [string, string][] = [], more: [string, string][]) => { const k = new Set(more.map((x) => x[0])); return [...old.filter((x) => !k.has(x[0])), ...more].slice(-60); };
 
 // ---------- Dùng khi dịch ----------
 const show = (c?: Char) => (c ? c.name + (c.vi && norm(c.vi) !== norm(c.name) ? ` (bản dịch gọi là "${c.vi}")` : '') : '');
 const words = (r: Rel) => [r.self && `xưng "${r.self}"`, r.call && `gọi người nghe là "${r.call}"`].filter(Boolean).join(', ');
 export function castText(s: Series): string {
-  if (!s.chars.length) return '';
+  const terms = s.terms?.filter((t) => t.src && t.vi) ?? [], tail = terms.length ? [`Từ riêng, luôn dịch như sau: ${terms.map((t) => `${t.src} = ${t.vi}`).join('; ')}`] : [];
+  if (!s.chars.length) return tail.join('');
   const nm = (id: string) => (id === GROUP ? 'nhiều người' : charOf(s, id)?.name ?? '');
   return [
     'Nhân vật:', ...s.chars.map((c) => `- ${show(c)}${c.alias ? `, còn gọi là ${c.alias}` : ''}${c.gender ? `, ${c.gender}` : ''}${c.about ? `: ${c.about}` : ''}`),
-    'Cách xưng hô, bắt buộc theo:', ...s.rels.filter((r) => (r.self || r.call) && nm(r.from) && nm(r.to)).map((r) => `- ${nm(r.from)} nói với ${nm(r.to)}: ${words(r)}${r.note ? ` (${r.note})` : ''}`),
+    'Cách xưng hô, bắt buộc theo:', ...s.rels.filter((r) => (r.self || r.call) && nm(r.from) && nm(r.to)).map((r) => `- ${nm(r.from)} nói với ${nm(r.to)}: ${words(r)}${r.note ? ` (${r.note})` : ''}`), ...tail,
   ].join('\n');
 }
 /** Dấu vết xưng hô một câu đang dùng, để biết câu nào cũ khi bảng thay đổi. */
