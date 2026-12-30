@@ -65,7 +65,7 @@ export function BatchDialog() {
             </div>
             {engine === 'gemini' && <label className="field">Dặn thêm cho AI, dùng cho mọi tập<textarea rows={2} placeholder="Tên nhân vật, cách xưng hô" value={note} onChange={(e) => setNote(e.target.value)} /></label>}
             {engine === 'gemini' && <>
-              <p className="hint">Văn phong và lượt trau chuốt lấy theo thẻ Dịch.</p>
+              <p className="hint">Văn phong, lượt trau chuốt và cách xử lý khi Gemini bận lấy theo thẻ Dịch. Chạy qua đêm thì nên chọn chờ đúng model.</p>
               <label className="field">Bảng nhân vật và xưng hô<select value={series} onChange={(e) => setSeries(e.target.value)}><option value="auto">Tự chọn theo tên phim, chưa có thì tạo mới</option>{all.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}<option value="none">Không dùng</option></select></label>
               {series !== 'none' && <><Check label="Cho AI xem hình và nghe tiếng để biết ai đang nói" value={media} onChange={setMedia} />
                 <p className="hint">{media ? 'App gửi bản video thu nhỏ kèm tiếng tới Gemini bằng key của bạn. ' : ''}Phim mới thì nên chạy một tập trước, sửa bảng cho đúng, rồi mới chạy các tập còn lại.</p></>}

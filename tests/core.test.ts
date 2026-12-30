@@ -8,7 +8,7 @@ import { byName, energyOf, placeParts } from '../src/core/parts';
 import { cuesFromWords, dropLoops, tidyViet, Word } from '../src/core/words';
 import { looksBroken, mergeHeard } from '../src/core/merge';
 import { looksVietnamese, matchFolder, pickInner } from '../src/core/folder';
-import { planTranslation, untranslated } from '../src/core/units';
+import { planTranslation, stillForeign, untranslated } from '../src/core/units';
 import { clipKey, dubUnits, duckGain, scheduleDub } from '../src/core/dub';
 import { Cue, defaultDub, defaultFit, DstCue } from '../src/core/types';
 
@@ -317,6 +317,16 @@ describe('cả thư mục', () => {
   it('nhận ra phụ đề đã là tiếng Việt', () => {
     expect(looksVietnamese('Tôi không biết anh đang ở đâu nữa.')).toBe(true);
     expect(looksVietnamese('I have no idea where you are.')).toBe(false);
+  });
+  it('nhận ra câu dịch vẫn là tiếng gốc', () => {
+    const yes = [['I know you.', 'I know you.'], ['Because you want it.', 'and things like that you are just not pure of heart']], no = [['Oh my God!', 'Trời ơi!'], ['Chowder! Mung Daal!', 'Chowder! Mung Daal!'], ['Go go go!', 'Go go go!'], ['Are you OK?', 'Ông ổn không?'], ['Sorry, Mung.', 'Xin lỗi, Mung.'], ['Hey man.', 'Ê ku'], ['Yes, sir.', 'OK sếp']];
+    for (const [a, b] of yes) expect(stillForeign(a, b, 'vi'), b).toBe(true); for (const [a, b] of no) expect(stillForeign(a, b, 'vi'), b).toBe(false);
+    expect(stillForeign('Where are you going now?', 'Wohin gehst du jetzt?', 'de')).toBe(false);
+  });
+  it('câu bị trả lại tiếng Anh, kể cả đã ngắt làm hai mảnh, được tính là còn thiếu', () => {
+    const src = [cue('a', 0, 1000, 'Beat up your friends.'), cue('b', 1100, 2000, 'Two of them.')], d = (id: string, text: string, s: string, mine?: boolean) => ({ ...cue(id, 0, 500, text), srcIds: [s], ...(mine ? { mine } : {}) });
+    expect(untranslated(src, [d('1', 'Beat up your friends illustrations', 'a'), d('2', 'and things like that', 'a'), d('3', 'Hai đứa lận.', 'b')], 'vi').map((c) => c.id)).toEqual(['a']);
+    expect(untranslated(src, [d('1', 'Beat up your friends', 'a', true), d('3', 'Hai đứa lận.', 'b')], 'vi')).toEqual([]);
   });
   it('dịch dở thì chỉ gửi câu còn thiếu', () => {
     const src = [cue('a', 0, 1000, 'One.'), cue('b', 1100, 2000, 'Two.'), cue('c', 2100, 3000, 'Three.')];

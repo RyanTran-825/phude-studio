@@ -264,11 +264,11 @@ function CastBox() {
 export function TranslatePanel() {
   const [engine, setEngine] = usePref('engine', 'google'), [from, setFrom] = usePref('from', 'auto'), [to, setTo] = usePref('to', 'vi');
   const [model, setModel] = usePref('model', 'gemini-3.7-flash'), [note, setNote] = usePref('note', '');
-  const [tone, setTone] = usePref('tone', 'natural'), [accent, setAccent] = usePref('accent', ''), [polish, setPolish] = usePref('polish', '1');
+  const [tone, setTone] = usePref('tone', 'natural'), [accent, setAccent] = usePref('accent', ''), [polish, setPolish] = usePref('polish', '1'), [onBusy, setOnBusy] = usePref('onBusy', 'switch');
   const [hasKey, setHasKey] = useState(false), [key, setKey] = useState('');
   const src = useApp((s) => s.src), dst = useApp((s) => s.dst), fit = useApp((s) => s.fit), busy = useApp((s) => s.busy.translate);
   useEffect(() => { call('hasKey').then(setHasKey); }, []);
-  const missing = useMemo(() => untranslated(src, dst), [src, dst]);
+  const missing = useMemo(() => untranslated(src, dst, from === to ? '' : to), [src, dst, from, to]);
 
   const run = translateCues;
   const again = () => {
@@ -287,6 +287,7 @@ export function TranslatePanel() {
           {hasKey ? <p className="editor-row"><span className="muted">Đã lưu API key (mã hóa trên máy).</span><button className="link" onClick={() => guard(async () => { await call('setKey', ''); setHasKey(false); })}>Xóa key</button></p>
             : <div className="editor-row"><input type="password" aria-label="API key Gemini" placeholder="Dán API key" value={key} onChange={(e) => setKey(e.target.value)} /><button disabled={!key.trim()} onClick={() => guard(async () => { await call('setKey', key.trim()); setKey(''); setHasKey(true); })}>Lưu key</button></div>}
           <label className="field">Model<input value={model} onChange={(e) => setModel(e.target.value.trim())} /></label>
+          <label className="field">Khi model này quá tải<select value={onBusy} onChange={(e) => setOnBusy(e.target.value)}><option value="switch">Đổi sang model Gemini khác cho nhanh</option><option value="wait">Chờ đúng model này, văn phong đều hơn</option></select></label>
           <Seg label="Văn phong" value={tone} onChange={setTone} options={[['close', 'Sát nghĩa'], ['natural', 'Tự nhiên'], ['fun', 'Hài, lầy']]} />
           {to === 'vi' && <label className="field">Giọng<select value={accent} onChange={(e) => setAccent(e.target.value)}><option value="">Trung tính</option><option value="bac">Miền Bắc</option><option value="nam">Miền Nam</option></select></label>}
           <Check label="Trau chuốt thêm một lượt" value={polish === '1'} onChange={(v) => setPolish(v ? '1' : '0')} />

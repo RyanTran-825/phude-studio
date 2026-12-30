@@ -7,7 +7,10 @@ export const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((ok,
   const t = setTimeout(() => { signal.removeEventListener('abort', stop); ok(); }, ms);
   signal.addEventListener('abort', stop, { once: true });
 });
-export class HttpError extends Error { constructor(public status: number, msg: string) { super(msg); } }
+export class HttpError extends Error {
+  /** daily: hết lượt của cả ngày. wait: số giây máy chủ bảo chờ. */
+  constructor(public status: number, msg: string, public daily = false, public wait = 0) { super(msg); }
+}
 
 export async function get(url: string, init: RequestInit, signal: AbortSignal, tries = 4, timeout = 90000): Promise<any> {
   for (let i = 0; ; i++) {
@@ -25,7 +28,7 @@ export async function get(url: string, init: RequestInit, signal: AbortSignal, t
     const body = await res.text().catch(() => '');
     let msg = '';
     try { msg = JSON.parse(body).error?.message ?? ''; } catch { /* không phải JSON */ }
-    if (res.status === 429) throw new HttpError(429, 'Dịch vụ báo quá nhiều yêu cầu. Chờ vài phút rồi bấm dịch lại. ' + msg);
+    if (res.status === 429) throw new HttpError(429, 'Dịch vụ báo quá nhiều yêu cầu. Chờ vài phút rồi bấm dịch lại. ' + msg, /PerDay/i.test(body), Math.min(120, Math.ceil(+(/"retryDelay":\s*"([\d.]+)s"/.exec(body)?.[1] ?? 0))));
     if (res.status === 400 && /API key/i.test(msg)) throw new Error('API key Gemini không đúng.');
     throw new HttpError(res.status, `Dịch vụ trả lỗi ${res.status}. ${msg}`);
   }
@@ -33,20 +36,27 @@ export async function get(url: string, init: RequestInit, signal: AbortSignal, t
 
 /** Model dự phòng khi model đã chọn quá tải hoặc hết lượt. Chỉ gồm model cùng cỡ hoặc nhẹ hơn. */
 const SPARE = ['gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite'];
-const WAITS = [15, 30, 60, 60, 120];
+/** Đổi model được thì chờ khoảng 5 phút là bỏ; chỉ chờ một model thì kiên nhẫn khoảng nửa tiếng. */
+const WAITS = { switch: [15, 30, 60, 60, 120], wait: [10, 20, 40, 60, 120, 120, 300, 300, 300, 300, 300] };
+export type OnBusy = keyof typeof WAITS;
 export const DEFAULT_MODEL = 'gemini-3.7-flash';
+/** Model đã hết lượt trong ngày, nhớ một tiếng để khỏi gọi thử vô ích. */
+const spent = new Map<string, number>();
+export const forgetSpent = () => spent.clear();
 
-/** Gọi model đang chạy được; bận thì sang model kế, tất cả đều bận thì chờ rồi thử lại từ model đã chọn. */
-export function geminiGate(key: string, model: string | undefined, signal: AbortSignal, onStatus: (text: string) => void) {
-  const first = model || DEFAULT_MODEL, used = new Set<string>();
-  let models = [...new Set([first, ...SPARE])];
-  const send = async (body: unknown, timeout?: number, rounds = WAITS.length): Promise<any> => {
+/** Gọi model đang chạy được. 'switch': model bận thì sang model kế. 'wait': chỉ dùng model đã chọn, bận thì chờ. */
+export function geminiGate(key: string, model: string | undefined, signal: AbortSignal, onStatus: (text: string) => void, mode: OnBusy = 'switch') {
+  const first = model || DEFAULT_MODEL, used = new Set<string>(), waits = WAITS[mode] ?? WAITS.switch, id = (m: string) => `${key}|${m}`;
+  let models = mode === 'wait' ? [first] : [...new Set([first, ...SPARE])];
+  const send = async (body: unknown, timeout?: number, rounds = waits.length): Promise<any> => {
     const init = { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) };
     for (let round = 0; ; round++) {
       let last: HttpError | undefined;
-      for (const m of [...models]) {
+      const live = models.filter((m) => (spent.get(id(m)) ?? 0) < Date.now());
+      if (!live.length) throw new Error(`Key Gemini đã hết lượt miễn phí của hôm nay${mode === 'wait' ? ` cho ${first}` : ''}. Phần đã dịch vẫn được giữ. Hạn mức làm mới vào buổi chiều giờ Việt Nam; ${mode === 'wait' ? 'hoặc cho phép đổi model khi bận, ' : ''}hoặc bật thanh toán cho key, hoặc chuyển sang Google Dịch.`);
+      for (const m of live) {
         try {
-          const j = await get(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, init, signal, 1, timeout);
+          const j = await get(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, init, signal, 0, timeout);
           used.add(m);
           // Lần sau hỏi thẳng model vừa chạy được, đỡ chờ model đang bận
           models = [m, ...models.filter((x) => x !== m)];
@@ -58,15 +68,17 @@ export function geminiGate(key: string, model: string | undefined, signal: Abort
             models = models.filter((x) => x !== m); continue;
           }
           if (e.status !== 429 && e.status < 500) throw e;
+          if (e.daily) { spent.set(id(m), Date.now() + 3600e3); continue; }
           last = e;
-          onStatus('Gemini đang bận, thử model khác');
+          if (mode === 'switch') onStatus(`${m} đang ${e.status === 429 ? 'chạm giới hạn mỗi phút' : 'quá tải'}, thử model khác`);
         }
       }
-      if (round >= rounds) throw new Error(last?.status === 429
-        ? `Key Gemini đã hết lượt dùng. Chờ hạn mức làm mới, hoặc chuyển sang Google Dịch. ${last.message}`
-        : 'Mọi model Gemini đều quá tải, đã thử lại nhiều lần trong khoảng 5 phút. Phần đã dịch vẫn được giữ: lát nữa bấm dịch tiếp, hoặc chuyển sang Google Dịch.');
+      if (!last) continue; // các model vừa thử đều hết lượt ngày hoặc không tồn tại: xét lại danh sách
+      if (round >= rounds) throw new Error(last.status === 429
+        ? `Key Gemini đang chạm giới hạn mỗi phút. Phần đã dịch vẫn được giữ, chờ vài phút rồi bấm dịch tiếp. ${last.message}`
+        : `${mode === 'wait' ? first : 'Mọi model Gemini'} vẫn quá tải sau nhiều lần thử. Phần đã dịch vẫn được giữ: lát nữa bấm dịch tiếp${mode === 'wait' ? ', hoặc cho phép đổi model khi bận' : ', hoặc chuyển sang Google Dịch'}.`);
       models = [first, ...models.filter((x) => x !== first)];
-      for (let s = WAITS[round]; s > 0; s -= 1) { onStatus(`Gemini quá tải, tự thử lại sau ${s} giây`); await sleep(1000, signal); }
+      for (let s = Math.max(waits[round], last.wait); s > 0; s -= 1) { onStatus(`${last.status === 429 ? 'Chạm giới hạn mỗi phút' : 'Gemini quá tải'}, tự thử lại sau ${s} giây`); await sleep(1000, signal); }
     }
   };
   return { send, others: () => [...used].filter((m) => m !== first), first };

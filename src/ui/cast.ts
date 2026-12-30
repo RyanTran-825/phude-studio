@@ -62,7 +62,7 @@ export async function shrink(url: string, box?: [number, number, number, number]
   return c.toDataURL('image/jpeg', 0.86);
 }
 
-export interface Listen { src: Cue[]; seriesId: string; video: string | null; duration: number; toName: string; vi: boolean; note: string; model: string; as: 'cast' | 'translate'; onWindow?: (src: Cue[], k: number, n: number) => void }
+export interface Listen { src: Cue[]; seriesId: string; video: string | null; duration: number; toName: string; vi: boolean; note: string; model: string; onBusy?: string; as: 'cast' | 'translate'; onWindow?: (src: Cue[], k: number, n: number) => void }
 /** Nhận diện ai nói với ai cho mọi câu chưa biết; bổ sung nhân vật và cặp xưng hô mới vào bảng. */
 export async function identify(o: Listen): Promise<{ src: Cue[]; added: number; brief: string }> {
   let src = o.src, added = 0;
@@ -76,7 +76,7 @@ export async function identify(o: Listen): Promise<{ src: Cue[]; added: number; 
     const scan = await call<Scan>('scanCast', o.as, {
       video: o.video, from: w[0].start, to: Math.min(w[w.length - 1].end, o.duration || Infinity), lines: w.map((u, i) => ({ i, start: u.start, end: u.end, text: u.text })),
       chars: s.chars.filter((c) => c.img || c.voice).slice(0, 30).map((c) => ({ name: c.name, img: c.img, voice: c.voice })),
-      known: src.filter((c) => c.whoSet && c.start >= w[0].start && c.end <= w[w.length - 1].end && charOf(s, c.who)).slice(0, 40).map((c) => ({ start: c.start, end: c.end, text: c.text, who: sayOf(s, c)!.who })), table: castText(s), before, toName: o.toName, vi: o.vi, note: o.note, model: o.model,
+      known: src.filter((c) => c.whoSet && c.start >= w[0].start && c.end <= w[w.length - 1].end && charOf(s, c.who)).slice(0, 40).map((c) => ({ start: c.start, end: c.end, text: c.text, who: sayOf(s, c)!.who })), table: castText(s), before, toName: o.toName, vi: o.vi, note: o.note, model: o.model, onBusy: o.onBusy,
     });
     // Người dùng có thể vừa sửa bảng trong lúc chờ: ghép vào bản mới nhất
     const r = absorb(seriesById(o.seriesId) ?? s, scan);
