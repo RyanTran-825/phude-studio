@@ -8,6 +8,12 @@ export interface Cue {
   part?: number;
   /** Những từ máy nghe chưa chắc khi tạo phụ đề từ âm thanh */
   unsure?: string[];
+  /** Người nói và người nghe (mã nhân vật). '?' là chưa rõ, 'all' là nhiều người. */
+  who?: string; to?: string;
+  /** Người dùng tự chọn người nói: AI không sửa nữa */
+  whoSet?: boolean;
+  /** Cách xưng hô đã dùng ở lần dịch gần nhất */
+  said?: string;
 }
 
 /** Một file phụ đề trong bộ nhiều phần; how: vì sao app đặt nó ở vị trí hiện tại */
@@ -22,6 +28,8 @@ export interface DstCue extends Cue {
   manual?: boolean;
   /** Giọng đọc riêng cho câu này (để trống = giọng chung). */
   voice?: string;
+  /** Người dùng đã tự sửa chữ */
+  mine?: boolean;
 }
 
 export type Track = 'src' | 'dst';
@@ -127,6 +135,8 @@ export interface Project {
   dub: DubSettings;
   fit: FitOptions;
   parts: Part[];
+  /** Bảng nhân vật của phim (lưu riêng, dùng chung nhiều tập) */
+  series?: string | null;
 }
 
 let counter = 0;
