@@ -10,7 +10,11 @@ import { call, on } from './native';
 import { Check, Color, Group, Icon, Seg, Slider, TimeInput } from './bits';
 import { useSlots } from './Player';
 import { AsrGroup } from './Asr';
-import { planTranslation, untranslated } from '../core/units';
+import { startSeries, useCast, useSeries, useThis } from './cast';
+import { Face, openCast, SpeakerRow } from './CastDialog';
+import { recogniseOnly, translateCues } from './translate';
+import { staleCues } from '../core/cast';
+import { untranslated } from '../core/units';
 import { JobCard } from './Jobs';
 
 /* ---------------- Câu ---------------- */
@@ -54,6 +58,7 @@ function CueEditor({ c, track, index }: { c: DstCue; track: Track; index?: numbe
       </div>
       <textarea ref={area} rows={2} value={c.text} spellCheck={false} onChange={(e) => patchCue(track, c.id, { text: e.target.value }, 'text' + c.id)}
         onKeyDown={(e) => { if (track === 'dst' && e.ctrlKey && e.key === 'Enter') { e.preventDefault(); edit({ dst: splitDst(get().dst, c.id, area.current!.selectionStart) }); } }} />
+      {track === 'src' && <SpeakerRow id={c.id} />}
       {c.unsure && <p className="unsure">Nghe chưa rõ: <b>{c.unsure.join(', ')}</b> <button className="link" onClick={() => edit({ src: get().src.map((x) => (x.id === c.id ? { ...x, unsure: undefined } : x)) })}>Đã đúng</button></p>}
       <div className="editor-row">
         <TimeInput label="Bắt đầu" value={c.start} onChange={(v) => v < c.end && patchCue(track, c.id, { start: v }, 'ts' + c.id)} />
@@ -217,6 +222,30 @@ export const pref = (k: string, d: string) => { try { return localStorage.getIte
 export const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* bỏ qua */ } };
 const usePref = (k: string, d: string) => { const [v, s] = useState(() => pref(k, d)); return [v, (x: string) => { s(x); keep(k, x); }] as const; };
 
+/** Chọn bảng nhân vật của phim, ngay trong thẻ Dịch. */
+function CastBox() {
+  const s = useSeries(), all = useCast((x) => x.all), src = useApp((x) => x.src), dst = useApp((x) => x.dst), video = useApp((x) => x.video), busy = useApp((x) => x.busy.cast || x.busy.translate);
+  const [media, setMedia] = usePref('castMedia', '1');
+  const stale = useMemo(() => (s ? staleCues(s, src, dst) : []), [s, src, dst]), known = src.filter((c) => c.who).length, fresh = s?.rels.filter((r) => r.auto).length ?? 0;
+  return (
+    <div className="castbox">
+      <label className="field">Bảng nhân vật và xưng hô<select value={s?.id ?? ''} onChange={(e) => (e.target.value === '+' ? useThis(startSeries(get().videoPath).id) : useThis(e.target.value || null))}>
+        <option value="">Không dùng, để AI tự đoán</option>{all.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}<option value="+">Tạo bảng mới cho phim này</option></select></label>
+      {!s && <p className="hint">Dùng bảng thì xưng hô giữ nguyên suốt các tập, và AI biết từng câu do ai nói với ai.</p>}
+      {s && <>
+        {s.chars.length > 0 && <div className="faces">{s.chars.slice(0, 12).map((c) => <button key={c.id} title={c.name} onClick={() => openCast(c.id)}><Face c={c} /></button>)}{s.chars.length > 12 && <span className="muted">+{s.chars.length - 12}</span>}</div>}
+        <Check label="Cho AI xem hình và nghe tiếng để biết ai đang nói" value={media === '1'} onChange={(v) => setMedia(v ? '1' : '0')} />
+        <p className="hint">{media === '1' ? 'App gửi bản video thu nhỏ kèm tiếng và ảnh nhân vật tới Gemini bằng key của bạn. Tốn thêm hạn mức, nhận diện đúng hơn nhiều.' : 'Chỉ gửi lời thoại. AI đoán người nói theo nội dung nên hay nhầm hơn.'}{media === '1' && !video ? ' Chưa mở video nên lần này chỉ gửi lời thoại.' : ''}</p>
+        <div className="editor-row"><button onClick={() => openCast()}>Mở bảng</button>
+          <button disabled={!src.length || !!busy} onClick={() => recogniseOnly(known === src.length)}>{known && known === src.length ? 'Nhận diện lại' : 'Nhận diện nhân vật'}</button></div>
+        {fresh > 0 && <p className="warn">Có xưng hô do AI thêm, bạn chưa xem lại. <button className="link" onClick={() => openCast()}>Xem</button></p>}
+        {stale.length > 0 && <button disabled={!!busy} onClick={() => translateCues(stale)}>Dịch lại {stale.length} câu dùng xưng hô cũ</button>}
+        <JobCard job="cast" start="Đang chuẩn bị" />
+      </>}
+    </div>
+  );
+}
+
 export function TranslatePanel() {
   const [engine, setEngine] = usePref('engine', 'google'), [from, setFrom] = usePref('from', 'auto'), [to, setTo] = usePref('to', 'vi');
   const [model, setModel] = usePref('model', 'gemini-3.7-flash'), [note, setNote] = usePref('note', '');
@@ -225,44 +254,20 @@ export function TranslatePanel() {
   useEffect(() => { call('hasKey').then(setHasKey); }, []);
   const missing = useMemo(() => untranslated(src, dst), [src, dst]);
 
-  const run = async (targets: typeof src) => {
-    const plan = planTranslation(get().src, targets), { total } = plan;
-    const old = get().dst;
-    const flush = () => {
-      const s = get();
-      const base = old.filter((d) => !d.srcIds.some((x) => plan.covered.has(x)));
-      edit({ dst: [...base, ...fitToSource(s.src, plan.ready, s.fit)], style: { ...s.style, show: s.style.show === 'src' ? 'dst' : s.style.show } }, 'translate');
-    };
-    const off = on('translated', (at: number, t: string[]) => {
-      plan.take(at, t);
-      flush();
-      const n = plan.covered.size + plan.empty;
-      if (get().busy.translate) setBusy('translate', { label: `Đang dịch, xong ${n}/${total} câu`, p: n / total });
-    });
-    let extra = '';
-    const ok = await task('translate', 'Đang gửi câu đầu tiên đi dịch', async () => {
-      extra = await call<string>('translate', { engine, from, to, toName: LANGS.find((l) => l[0] === to)![1], lines: plan.lines, model, note });
-      return true;
-    });
-    off(); endGesture();
-    if (ok) {
-      const { empty, covered } = plan;
-      const text = (empty ? `Đã dịch ${covered.size}/${total} câu. Còn ${empty} câu chưa có kết quả, bấm "Dịch câu còn thiếu" để thử lại.` : `Đã dịch đủ ${total} câu gốc, ngắt lại theo ý và căn theo giờ gốc.`) + (extra ? ` ${extra}` : '');
-      finish('translate', !empty, text); toast(text);
-    }
-  };
+  const run = translateCues;
   return (
     <>
       <AsrGroup />
       <Group title="Dịch tự động">
         <Seg label="Dịch bằng" value={engine} onChange={setEngine} options={[['google', 'Google Dịch'], ['gemini', 'Gemini AI']]} />
-        <p className="hint">{engine === 'google' ? 'Miễn phí, không cần key. Dịch từng câu nên xưng hô có thể chưa đều.' : 'Dịch theo ngữ cảnh cả cảnh phim, tự nhiên hơn. Cần API key của bạn (lấy tại aistudio.google.com).'}</p>
+        <p className="hint">{engine === 'google' ? 'Miễn phí, không cần key. Dịch từng câu nên xưng hô có thể chưa đều, và không dùng được bảng nhân vật.' : 'Dịch theo ngữ cảnh cả cảnh phim, tự nhiên hơn. Cần API key của bạn (lấy tại aistudio.google.com).'}</p>
         {engine === 'gemini' && <>
           {hasKey ? <p className="editor-row"><span className="muted">Đã lưu API key (mã hóa trên máy).</span><button className="link" onClick={() => guard(async () => { await call('setKey', ''); setHasKey(false); })}>Xóa key</button></p>
             : <div className="editor-row"><input type="password" aria-label="API key Gemini" placeholder="Dán API key" value={key} onChange={(e) => setKey(e.target.value)} /><button disabled={!key.trim()} onClick={() => guard(async () => { await call('setKey', key.trim()); setKey(''); setHasKey(true); })}>Lưu key</button></div>}
           <label className="field">Model<input value={model} onChange={(e) => setModel(e.target.value.trim())} /></label>
-          <label className="field">Dặn thêm cho AI<textarea rows={3} placeholder="Ví dụ: phim cổ trang, xưng ta - ngươi; giữ nguyên tên riêng" value={note} onChange={(e) => setNote(e.target.value)} /></label>
+          <label className="field">Dặn thêm cho AI<textarea rows={3} placeholder="Ví dụ: phim cổ trang; giữ nguyên tên món ăn" value={note} onChange={(e) => setNote(e.target.value)} /></label>
         </>}
+        {engine === 'gemini' && <CastBox />}
         <div className="two">
           <label className="field">Từ<select value={from} onChange={(e) => setFrom(e.target.value)}><option value="auto">Tự nhận biết</option>{LANGS.map((l) => <option key={l[0]} value={l[0]}>{l[1]}</option>)}</select></label>
           <label className="field">Sang<select value={to} onChange={(e) => setTo(e.target.value)}>{LANGS.map((l) => <option key={l[0]} value={l[0]}>{l[1]}</option>)}</select></label>

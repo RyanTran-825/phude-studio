@@ -5,6 +5,7 @@ import { call } from './native';
 import type { Found } from '../core/folder';
 import { Check, Group, Icon, Seg } from './bits';
 import { DinoProgress } from './Dino';
+import { useCast } from './cast';
 import { ASR_LANGS, AsrInfo, gb } from './Asr';
 import { keep, LANGS, pref } from './Panels';
 
@@ -17,6 +18,7 @@ export function BatchDialog() {
   const [lang, setLang] = useState(() => pref('asrLang', 'English')), [mode, setMode] = useState(() => pref('asrMode', 'careful'));
   const [engine, setEngine] = useState(() => pref('engine', 'google')), [to, setTo] = useState(() => pref('to', 'vi')), [note, setNote] = useState(() => pref('note', ''));
   const [output, setOutput] = useState<'srt' | 'video'>(() => pref('batchOut', 'srt') as 'srt'), [speed, setSpeed] = useState<'gentle' | 'full'>(() => pref('batchSpeed', 'gentle') as 'gentle');
+  const [series, setSeries] = useState('auto'), [media, setMedia] = useState(() => pref('castMedia', '1') === '1'), all = useCast((s) => s.all);
   const [hasKey, setHasKey] = useState(true), [info, setInfo] = useState<AsrInfo | null>(null);
   const eng = (ASR_LANGS.find((l) => l[0] === lang) ?? ASR_LANGS[0])[2], careful = lang === 'English' && mode === 'careful';
   useEffect(() => { dlg.current?.showModal(); call('hasKey').then(setHasKey, () => {}); }, []);
@@ -36,9 +38,9 @@ export function BatchDialog() {
   const size = todo.reduce((n, r) => n + r.size, 0) / 1048576, full = output === 'video' && size + 500 > free;
   const each = over ? (Date.now() - began) / over : 0, remain = each * (on.length - over);
   const go = () => {
-    for (const [k, v] of Object.entries({ asrLang: lang, asrMode: mode, engine, to, note, batchOut: output, batchSpeed: speed })) keep(k, v);
+    for (const [k, v] of Object.entries({ asrLang: lang, asrMode: mode, engine, to, note, batchOut: output, batchSpeed: speed, castMedia: media ? '1' : '0' })) keep(k, v);
     const l = LANGS.find((x) => x[0] === to)!;
-    runBatch({ asr: { langName: lang, engine: eng, careful }, tr: { engine, from: 'auto', to, toName: l[1], model: pref('model', 'gemini-3.7-flash'), note }, lang3: l[2], output, gentle: speed === 'gentle' });
+    runBatch({ asr: { langName: lang, engine: eng, careful }, tr: { engine, from: 'auto', to, toName: l[1], model: pref('model', 'gemini-3.7-flash'), note }, lang3: l[2], series, media, output, gentle: speed === 'gentle' });
   };
   const close = () => { if (!running) useBatch.setState({ open: false }); };
   const review = (r: Row) => { if (dirty) return toast('Lưu dự án đang mở trước khi mở tập này.', 'error'); useBatch.setState({ open: false }); openProject(r.path.replace(/\.\w+$/, '') + '.phude'); };
@@ -61,6 +63,11 @@ export function BatchDialog() {
               <label className="field">Dịch sang<select value={to} onChange={(e) => setTo(e.target.value)}>{LANGS.map((l) => <option key={l[0]} value={l[0]}>{l[1]}</option>)}</select></label>
             </div>
             {engine === 'gemini' && <label className="field">Dặn thêm cho AI, dùng cho mọi tập<textarea rows={2} placeholder="Tên nhân vật, cách xưng hô" value={note} onChange={(e) => setNote(e.target.value)} /></label>}
+            {engine === 'gemini' && <>
+              <label className="field">Bảng nhân vật và xưng hô<select value={series} onChange={(e) => setSeries(e.target.value)}><option value="auto">Tự chọn theo tên phim, chưa có thì tạo mới</option>{all.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}<option value="none">Không dùng</option></select></label>
+              {series !== 'none' && <><Check label="Cho AI xem hình và nghe tiếng để biết ai đang nói" value={media} onChange={setMedia} />
+                <p className="hint">{media ? 'App gửi bản video thu nhỏ kèm tiếng tới Gemini bằng key của bạn. ' : ''}Phim mới thì nên chạy một tập trước, sửa bảng cho đúng, rồi mới chạy các tập còn lại.</p></>}
+            </>}
             {engine === 'gemini' && !hasKey && <p className="warn">Chưa có API key Gemini. Nhập trong thẻ Dịch trước.</p>}
             {info && !info.installed && <p className={info.free < info.need + 300 ? 'warn' : 'hint'}>Nếu có tập phải nghe, app tải mô hình {gb(info.zip)} một lần (ổ chứa còn {(info.free / 1024).toFixed(0)} GB).</p>}
             {careful && info && info.ram < 7.5 && <p className="warn">Máy có {info.ram.toFixed(0)} GB RAM. Nghe kỹ cần khoảng 4 GB trống nên máy sẽ ì, hãy chọn cách Nhanh.</p>}

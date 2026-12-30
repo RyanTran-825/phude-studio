@@ -5,6 +5,7 @@ import { Readable } from 'node:stream';
 import path from 'node:path';
 import { matchFolder } from '../src/core/folder';
 import { analyzeAudio, Cancelled, pace, probe, run, running } from './ff';
+import { CastReq, scanCast } from './cast';
 import { translate, TranslateReq } from './translate';
 import { cachedClips, listVoices, synthesize, TtsItem } from './tts';
 import { asrInfo, Engine, freeOf, removeModel, setModelRoot, transcribe } from './asr';
@@ -101,7 +102,7 @@ handle('readAutosave', async () => fs.readFile(data('autosave.json'), 'utf8').ca
 handle('setDirty', (d: boolean) => { dirty = d; });
 handle('openVideo', async (f: string) => {
   if (!(await fs.stat(f).catch(() => null))) throw new Error(`Không tìm thấy video: ${f}`);
-  const info = await probe(f);
+  const info = await probe(f).catch(() => { throw new Error('Không đọc được video này. File có thể bị hỏng hoặc chép chưa xong. Thử mở bằng VLC để kiểm tra.'); });
   allowed.add(f);
   return info;
 });
@@ -131,6 +132,38 @@ handle('setKey', async (k: string) => {
   await fs.writeFile(keyFile(), safeStorage.encryptString(k));
 });
 handle('translate', (req: TranslateReq) => job('translate', async (s) => translate(req, await readKey(), s, (at, t) => send('translated', at, t), (text, p) => send('progress', 'translate', text, p))));
+/** as: công việc đang chạy ở giao diện (dịch, hoặc chỉ nhận diện), để tiến độ và nút Dừng đi đúng chỗ. */
+handle('scanCast', (as: 'cast' | 'translate', r: CastReq) => job(as, async (s) => {
+  const tmp = await fs.mkdtemp(path.join(app.getPath('temp'), 'phude-xem-'));
+  try { return await scanCast(r, await readKey(), tmp, s, (label, p) => send('progress', as, label, p)); } finally { await fs.rm(tmp, { recursive: true, force: true }); }
+}));
+handle('frame', async (video: string, ms: number) => {
+  const out = path.join(app.getPath('temp'), `phude-hinh-${Date.now()}.jpg`);
+  try {
+    await run(['-v', 'error', '-y', '-ss', (Math.max(0, ms) / 1000).toFixed(3), '-i', video, '-map', '0:v:0', '-frames:v', '1', '-vf', "scale='min(1280,iw)':-2", '-q:v', '3', out]);
+    return 'data:image/jpeg;base64,' + (await fs.readFile(out)).toString('base64');
+  } finally { await fs.rm(out, { force: true }); }
+});
+handle('pickImage', async () => {
+  const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'Ảnh', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'] }] });
+  if (r.canceled) return null;
+  const f = r.filePaths[0], ext = path.extname(f).slice(1).toLowerCase();
+  if ((await fs.stat(f)).size > 30e6) throw new Error('Ảnh này quá lớn (trên 30 MB).');
+  return `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,${(await fs.readFile(f)).toString('base64')}`;
+});
+const seriesFile = (id: string) => { if (!/^\w+$/.test(id)) throw new Error('Mã bảng không hợp lệ'); return data('series', id + '.json'); };
+handle('seriesAll', async () => {
+  const out: unknown[] = [];
+  for (const f of await fs.readdir(data('series')).catch(() => [] as string[]))
+    if (f.endsWith('.json')) try { out.push(JSON.parse(await fs.readFile(data('series', f), 'utf8'))); } catch { /* bỏ qua file hỏng, không xóa */ }
+  return out;
+});
+handle('seriesSave', async (s: { id: string }) => {
+  const f = seriesFile(s.id);
+  await fs.mkdir(data('series'), { recursive: true });
+  await fs.writeFile(f + '.tmp', JSON.stringify(s)); await fs.rename(f + '.tmp', f);
+});
+handle('seriesRemove', (id: string) => fs.rm(seriesFile(id), { force: true }));
 handle('tts', (items: TtsItem[]) => job('tts', (s) => synthesize(items, data('voices'), s,
   (c) => { allowed.add(c.file); send('clip', c); }, (k, m) => send('clipFail', k, m))));
 handle('cachedClips', async (keys: string[]) => { const c = await cachedClips(keys, data('voices')); c.forEach((x) => allowed.add(x.file)); return c; });

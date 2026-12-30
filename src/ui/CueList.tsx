@@ -4,6 +4,7 @@ import { Cue, DstCue, Track } from '../core/types';
 import { formatTime } from '../core/srt';
 import { cps } from '../core/timing';
 import { Dino } from './Dino';
+import { speakerName, useSeries } from './cast';
 
 interface Row { track: Track; cue: Cue | DstCue; n?: number }
 const H = 34;
@@ -15,7 +16,7 @@ export function CueList() {
   const filter = onlyUnsure && unsure > 0;
   const [top, setTop] = useState(0), [h, setH] = useState(600);
   const [active, setActive] = useState('');
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null), series = useSeries();
 
   const rows = useMemo(() => {
     const kids = new Map<string, DstCue[]>(), loose: DstCue[] = [], ids = new Set(src.map((c) => c.id));
@@ -29,8 +30,8 @@ export function CueList() {
     });
     while (j < loose.length) out.push({ track: 'dst', cue: loose[j++] });
     const k = q.trim().toLowerCase();
-    return out.filter((r) => (!k || r.cue.text.toLowerCase().includes(k)) && (!filter || r.cue.unsure));
-  }, [src, dst, q, filter]);
+    return out.filter((r) => (!k || r.cue.text.toLowerCase().includes(k) || !!speakerName(series, r.cue)?.toLowerCase().includes(k)) && (!filter || r.cue.unsure));
+  }, [src, dst, q, filter, series]);
 
   useEffect(() => { const ro = new ResizeObserver(([e]) => setH(e.contentRect.height)); if (box.current) ro.observe(box.current); return () => ro.disconnect(); }, [rows.length > 0]);
   useEffect(() => {
@@ -78,7 +79,7 @@ export function CueList() {
                 onClick={() => { set({ sel: { track: r.track, id: r.cue.id }, tab: 'cue' }); clock.seek(r.cue.start + 1); }}>
                 <span className="n">{r.n ?? ''}</span>
                 <span className="t">{formatTime(r.cue.start, '.').replace(/^00:/, '').slice(0, -2)}</span>
-                <span className="x">{r.cue.text.replace(/\n/g, ' ')}</span>
+                <span className="x">{speakerName(series, r.cue) && <b className="by">{speakerName(series, r.cue)}</b>}{r.cue.text.replace(/\n/g, ' ')}</span>
                 {r.cue.unsure && <span className="flag" title={`Nghe chưa rõ: ${r.cue.unsure.join(', ')}`}>nghe lại</span>}
                 {r.track === 'dst' && fast && <span className="flag" title={`Hiện quá nhanh: ${Math.round(cps(d))} ký tự mỗi giây`}>nhanh</span>}
               </button>

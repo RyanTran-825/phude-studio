@@ -264,7 +264,7 @@ export function patchCue(track: Track, id: string, p: Partial<DstCue>, key = '')
   const s = get();
   if (track === 'dst') {
     const timed = p.start != null || p.end != null;
-    edit({ dst: s.dst.map((c) => (c.id === id ? { ...c, ...(timed ? { locked: true } : {}), ...p } : c)) }, key);
+    edit({ dst: s.dst.map((c) => (c.id === id ? { ...c, ...(timed ? { locked: true } : {}), ...(p.text != null ? { mine: true } : {}), ...p } : c)) }, key);
     return;
   }
   const before = new Map(s.src.map((c) => [c.id, c]));
@@ -300,7 +300,7 @@ export const setDub = (p: Partial<DubSettings>, key = 'dub') => edit({ dub: { ..
 export const setFit = (p: Partial<FitOptions>) => edit({ fit: { ...get().fit, ...p } }, 'fit');
 
 // ---------- Dự án ----------
-const serialize = () => { const { src, dst, style, dub, fit, parts, videoPath } = get(); return JSON.stringify({ version: 1, videoPath, src, dst, style, dub, fit, parts } satisfies Project); };
+const serialize = () => { const { src, dst, style, dub, fit, parts, series, videoPath } = get(); return JSON.stringify({ version: 1, videoPath, src, dst, style, dub, fit, parts, series } satisfies Project); };
 export async function saveProject(as = false) {
   const s = get();
   const f = (!as && s.file) || (await call<string | null>('pickSave', 'project', (s.videoPath ? s.videoPath.replace(/\.[^.\\/]+$/, '') : 'Dự án mới') + '.phude'));
@@ -319,7 +319,7 @@ async function load(text: string, file: string | null) {
   set({
     src: p.src, dst: p.dst, videoPath: null, video: null, playSrc: null, peaks: null, energy: null, sel: null, clips: {}, done: {},
     style: { ...d, ...p.style, dst: { ...d.dst, ...p.style?.dst }, src: { ...d.src, ...p.style?.src } },
-    dub: { ...defaultDub(), ...p.dub }, fit: { ...defaultFit(), ...p.fit }, parts: p.parts ?? [], file,
+    dub: { ...defaultDub(), ...p.dub }, fit: { ...defaultFit(), ...p.fit }, parts: p.parts ?? [], series: p.series ?? null, file,
   });
   resetHistory();
   if (p.videoPath) await openVideo(p.videoPath);
@@ -341,7 +341,7 @@ export async function offerRecovery() {
 let saveTimer = 0;
 useApp.subscribe((s, p) => {
   if (s.dirty !== p.dirty) call('setDirty', s.dirty && (s.src.length > 0 || s.dst.length > 0));
-  if (s.dirty && (s.src !== p.src || s.dst !== p.dst || s.style !== p.style || s.dub !== p.dub)) {
+  if (s.dirty && (s.src !== p.src || s.dst !== p.dst || s.style !== p.style || s.dub !== p.dub || s.series !== p.series)) {
     clearTimeout(saveTimer);
     saveTimer = window.setTimeout(() => { if (get().dirty) call('autosave', serialize()).catch(() => {}); }, 1500);
   }

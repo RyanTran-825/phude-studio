@@ -57,11 +57,21 @@ App desktop Windows để chèn, dịch, căn giờ phụ đề và thêm thuy�
 | Giọng đọc | Microsoft Edge Read Aloud | Không chính thức; Microsoft có thể thay đổi bất cứ lúc nào. Chưa có quy định rõ về dùng thương mại |
 | Giọng đọc | Google TTS | Dự phòng, giọng máy hơn |
 
+### Bảng nhân vật và xưng hô
+
+Dành cho phim nhiều tập, dịch bằng Gemini. Mỗi phim có một bảng dùng chung cho mọi tập: nhân vật (tên, ảnh, giới tính, mô tả) và cách xưng hô của từng cặp, theo từng chiều. App nhận ra tập khác của cùng phim qua tên file.
+
+- *Nhận diện nhân vật* (hoặc bấm *Dịch*, app tự làm trước): AI xác định từng câu ai nói với ai, thêm nhân vật và cặp còn thiếu kèm ảnh cắt từ phim. AI chỉ thêm, không sửa thứ đã có trong bảng.
+- Sửa ngay tại câu đang chọn (ai nói, nói với ai, xưng gì, gọi gì) hoặc trong nút **Nhân vật**. Hai chiều của một cặp sửa riêng, có nút gợi ý điền chiều đáp.
+- Đổi xưng hô xong, bấm *Dịch lại n câu* để chỉ dịch lại những câu bị ảnh hưởng. Câu đã tự sửa chữ được giữ nguyên.
+
+Bảng lưu trong thư mục dữ liệu của app (`series/`).
+
 ### Cả thư mục
 
 Nút **Cả thư mục** làm lần lượt mọi video trong một thư mục (kể cả thư mục con): lấy file .srt cùng tên hoặc phụ đề trong video, không có thì nghe từ âm thanh, rồi dịch và lưu. Cạnh mỗi video có `.vi.srt` để xem ngay và `.phude` để mở lại sửa. Dừng giữa chừng thì lần sau chọn lại thư mục để làm tiếp. Mức *Vừa làm vừa dùng máy* chạy ở ưu tiên thấp nhất và ít luồng hơn.
 
-Chỉ chữ phụ đề được gửi đi. Video và âm thanh luôn ở trên máy, kể cả khi tạo phụ đề từ âm thanh.
+Bình thường chỉ chữ phụ đề được gửi đi; tạo phụ đề từ âm thanh chạy hẳn trên máy. Ngoại lệ duy nhất: khi dịch bằng Gemini có dùng bảng nhân vật và bật *Cho AI xem hình và nghe tiếng*, app gửi bản video thu nhỏ (360p, 2 hình/giây) kèm tiếng và ảnh nhân vật tới Gemini bằng API key của bạn. Tắt ô đó thì chỉ gửi lời thoại.
 
 ### Mô hình nghe
 
@@ -84,7 +94,7 @@ Mô hình tiếng Việt không nghe ra dấu câu và tên riêng: app tự ch�
 src/core/     Logic thuần, có test: đọc SRT, căn giờ, ngắt câu, ghép bản dịch, đoán độ lệch, xếp giọng đọc, vẽ chữ
 src/ui/       Giao diện React
 electron/     Phần nền: ffmpeg, dịch, giọng đọc, nghe tiếng nói (asr.ts, asr-worker.ts), xuất video
-tests/        core.test.ts (npm test); e2e.mjs, formats.mjs, asr.mjs và batch.mjs chạy app thật
+tests/        core.test.ts (npm test); e2e.mjs, formats.mjs, asr.mjs, batch.mjs và cast.mjs chạy app thật
 ```
 
 `src/core/draw.ts` là hàm vẽ phụ đề duy nhất, dùng chung cho xem trước và xuất, nên hai bên luôn giống nhau.

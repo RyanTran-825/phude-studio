@@ -5,6 +5,8 @@ import { fitToSource } from '../core/fit';
 import { parseSubtitles, toSrt } from '../core/srt';
 import { planTranslation, untranslated } from '../core/units';
 import { Found, looksVietnamese, pickInner } from '../core/folder';
+import { findSeries, unheard } from '../core/cast';
+import { castArgs, identify, seriesById, stamp, startSeries, useCast } from './cast';
 import { finish, get as app } from './store';
 import { call, Cancel, on } from './native';
 
@@ -12,7 +14,7 @@ export interface Row extends Found { on: boolean; state: 'wait' | 'run' | 'ok' |
 export interface BatchOptions {
   asr: { langName: string; engine: string; careful: boolean };
   tr: { engine: string; from: string; to: string; toName: string; model: string; note: string };
-  lang3: string; output: 'srt' | 'video'; gentle: boolean;
+  lang3: string; series: 'auto' | 'none' | string; media: boolean; output: 'srt' | 'video'; gentle: boolean;
 }
 interface State { open: boolean; rows: Row[]; running: boolean; label: string; p: number | null; began: number; summary: string }
 export const useBatch = create<State>(() => ({ open: false, rows: [], running: false, label: '', p: null, began: 0, summary: '' }));
@@ -67,14 +69,28 @@ async function one(r: Row, o: BatchOptions) {
     patchRow(r.path, { project: true });
   }
   const miss = untranslated(p.src, p.dst);
-  let extra = '', empty = 0;
+  let extra = '', empty = 0, added = 0;
+  if (o.tr.engine === 'gemini' && o.series !== 'none' && miss.length) {
+    const sr = seriesById(p.series) ?? seriesById(o.series) ?? findSeries(useCast.getState().all, r.path) ?? startSeries(r.path);
+    p.series = sr.id;
+    if (unheard(p.src).length) {
+      current = 'translate';
+      try {
+        if (stopped) throw new Cancel('Đã dừng');
+        const got = await identify({ src: p.src, seriesId: sr.id, video: o.media ? r.path : null, duration: v.duration, toName: o.tr.toName, vi: o.tr.to === 'vi', note: o.tr.note, model: o.tr.model, as: 'translate', onWindow: (src) => { p.src = src; if (stopped) throw new Cancel('Đã dừng'); } });
+        added = got.added;
+      } finally { current = ''; await call('writeText', file, JSON.stringify(p)); }
+    }
+  }
+  const sheet = () => (o.tr.engine === 'gemini' && o.series !== 'none' ? seriesById(p.series) : undefined);
   if (miss.length) {
     const plan = planTranslation(p.src, miss), old: DstCue[] = p.dst;
     say(`Đang dịch ${miss.length} câu`, 0);
     const off = on('translated', (at: number, t: string[]) => { plan.take(at, t); say(`Đang dịch, xong ${plan.covered.size}/${plan.total} câu`, plan.covered.size / plan.total); });
-    try { extra = await invoke<string>('translate', 'translate', { ...o.tr, lines: plan.lines }); } finally {
+    try { extra = await invoke<string>('translate', 'translate', { ...o.tr, lines: plan.lines, ...castArgs(sheet(), plan, p.src) }); } finally {
       off(); empty = plan.empty;
       if (plan.ready.length) {
+        p.src = stamp(sheet(), p.src, plan.covered);
         p.dst = [...old.filter((d) => !d.srcIds.some((x) => plan.covered.has(x))), ...fitToSource(p.src, plan.ready, p.fit)].sort((a, b) => a.start - b.start);
         await call('writeText', file, JSON.stringify(p));
       }
@@ -89,7 +105,7 @@ async function one(r: Row, o: BatchOptions) {
     } finally { call('exportEnd', id); }
   }
   const unsure = p.src.filter((c) => c.unsure).length;
-  patchRow(r.path, { state: empty ? 'part' : 'ok', unsure, note: [`${p.src.length} câu, ${how}`, unsure ? `${unsure} câu nên nghe lại` : '', empty ? `${empty} câu chưa dịch được` : '', extra].filter(Boolean).join('. ') });
+  patchRow(r.path, { state: empty ? 'part' : 'ok', unsure, note: [`${p.src.length} câu, ${how}`, unsure ? `${unsure} câu nên nghe lại` : '', empty ? `${empty} câu chưa dịch được` : '', added ? `Thêm ${added} nhân vật vào bảng` : '', extra].filter(Boolean).join('. ') });
 }
 
 export async function runBatch(o: BatchOptions) {

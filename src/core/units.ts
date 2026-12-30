@@ -15,7 +15,9 @@ export function planTranslation(src: Cue[], targets: Cue[]) {
   const parts = units.map(() => [] as string[]), left = units.map(() => 0);
   jobs.forEach((j) => left[j.i]++);
   const plan = {
-    lines: jobs.map((j) => j.text), total: units.reduce((n, u) => n + u.length, 0),
+    lines: jobs.map((j) => j.text),
+    /** Câu gốc của từng dòng; dòng thuộc câu có hai người nói thì để trống */
+    cueOf: jobs.map((j) => (isDialogue(units[j.i][0].text) ? undefined : units[j.i][0])), total: units.reduce((n, u) => n + u.length, 0),
     ready: [] as DstCue[], covered: new Set<string>(), empty: 0,
     take(at: number, t: string[]) {
       t.forEach((text, k) => {
