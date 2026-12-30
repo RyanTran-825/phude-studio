@@ -123,4 +123,6 @@ Mã nguồn: MIT. Bộ cài kèm `ffmpeg.exe` và `ffprobe.exe` (GPL), chạy nh
 2. Tạo release trên GitHub với tag `v` + số phiên bản (ví dụ `v1.9.0`), không để nháp hay pre-release.
 3. Đính kèm **cả hai** file trong `release/`: `PhuDe-Studio-Setup-<phiên bản>.exe` và `latest.yml`. Thiếu `latest.yml` thì app không thấy bản mới. Có thể kèm thêm `.exe.blockmap` để lần cập nhật sau chỉ tải phần thay đổi.
 
+`build/installer.nsh` là phần thêm vào bộ cài: tắt hẳn tiến trình còn sót trước khi cài đè, và vẫn cài tiếp khi có file của bản cũ bị giữ. Đừng xóa file này.
+
 `latest.yml` chứa mã kiểm tra của đúng file `.exe` đi cùng, nên không dùng lẫn giữa các bản hay các lần đóng gói.
