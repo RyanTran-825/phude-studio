@@ -3,6 +3,7 @@ import { createReadStream, promises as fs } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import path from 'node:path';
+import { Lang, setLang, tr } from '../src/core/i18n';
 import { matchFolder } from '../src/core/folder';
 import { analyzeAudio, Cancelled, pace, probe, run, running } from './ff';
 import { CastReq, scanCast } from './cast';
@@ -21,7 +22,9 @@ let dirty = false, batching = false;
 const allowed = new Set<string>();
 const jobs = new Map<string, AbortController>();
 const data = (...p: string[]) => path.join(app.getPath('userData'), ...p);
-const send = (ch: string, ...a: unknown[]) => win && !win.isDestroyed() && win.webContents.send(ch, ...a);
+/** Mỗi tin gửi đi có số thứ tự, để giao diện nhận đủ mọi tin rồi mới coi một lệnh là xong. */
+let sent = 0;
+const send = (ch: string, ...a: unknown[]) => win && !win.isDestroyed() && win.webContents.send('tin', ++sent, ch, ...a);
 
 const MIME: Record<string, string> = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/mp4', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.wav': 'audio/wav' };
 
@@ -45,11 +48,19 @@ async function serve(req: Request): Promise<Response> {
   });
 }
 
+/** Lỗi thường gặp của ổ đĩa, nói bằng lời thường thay vì mã lỗi. Lỗi khác giữ nguyên văn. */
+function plain(e: any): string {
+  const m = String(e?.message ?? e), code = e?.code ?? '';
+  if (code === 'ENOSPC' || /No space left on device|ENOSPC|There is not enough space/i.test(m)) return 'Ổ đĩa đã đầy nên không ghi được. Xóa bớt file trên ổ đó rồi thử lại. Phần đã làm vẫn còn trong app.';
+  if (/^(EACCES|EPERM|EBUSY|EROFS)$/.test(code) || /: Permission denied/i.test(m)) return 'Không ghi được file này. Có thể nó đang mở ở ứng dụng khác, hoặc thư mục không cho ghi. Thử lưu với tên khác.';
+  if (code === 'ENOENT') return 'Không tìm thấy file. Có thể nó đã bị đổi tên, chuyển chỗ hoặc ổ đĩa đã rút ra.';
+  return m;
+}
 /** Mọi lệnh trả {ok, value} hoặc {ok:false, error} để thông báo lỗi tới giao diện nguyên văn. */
 function handle(name: string, fn: (...a: any[]) => unknown) {
   ipcMain.handle(name, async (_e, ...a) => {
-    try { return { ok: true, value: await fn(...a) }; } catch (e: any) {
-      return { ok: false, cancelled: e instanceof Cancelled || e?.name === 'AbortError', error: e?.message ?? String(e) };
+    try { return { ok: true, value: await fn(...a), sent }; } catch (e: any) {
+      return { ok: false, cancelled: e instanceof Cancelled || e?.name === 'AbortError', error: plain(e), sent };
     }
   });
 }
@@ -78,16 +89,17 @@ const FILTERS = {
   wav: [{ name: 'WAV', extensions: ['wav'] }],
 };
 
+const filtersOf = (k: keyof typeof FILTERS) => FILTERS[k].map((f) => ({ ...f, name: tr(f.name) }));
 handle('pick', async (kind: keyof typeof FILTERS) => {
-  const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: FILTERS[kind] });
+  const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: filtersOf(kind) });
   return r.canceled ? null : r.filePaths[0];
 });
 handle('pickMany', async (kind: keyof typeof FILTERS) => {
-  const r = await dialog.showOpenDialog(win!, { properties: ['openFile', 'multiSelections'], filters: FILTERS[kind] });
+  const r = await dialog.showOpenDialog(win!, { properties: ['openFile', 'multiSelections'], filters: filtersOf(kind) });
   return r.canceled ? [] : r.filePaths;
 });
 handle('pickSave', async (kind: keyof typeof FILTERS, name: string) => {
-  const r = await dialog.showSaveDialog(win!, { defaultPath: name, filters: FILTERS[kind] });
+  const r = await dialog.showSaveDialog(win!, { defaultPath: name, filters: filtersOf(kind) });
   return r.canceled ? null : r.filePath;
 });
 handle('readText', async (f: string) => {
@@ -96,8 +108,7 @@ handle('readText', async (f: string) => {
 });
 handle('writeText', async (f: string, text: string) => {
   // Ghi ra file tạm rồi đổi tên, để mất điện giữa chừng không hỏng dự án cũ
-  await fs.writeFile(f + '.tmp', text, 'utf8');
-  await fs.rename(f + '.tmp', f);
+  try { await fs.writeFile(f + '.tmp', text, 'utf8'); await fs.rename(f + '.tmp', f); } catch (e) { await fs.rm(f + '.tmp', { force: true }).catch(() => {}); throw e; }
 });
 handle('autosave', async (text: string | null) => (text == null ? fs.rm(data('autosave.json'), { force: true }) : fs.writeFile(data('autosave.json'), text)));
 handle('readAutosave', async () => fs.readFile(data('autosave.json'), 'utf8').catch(() => null));
@@ -158,13 +169,15 @@ handle('voice', async (video: string, ranges: [number, number][]) => {
   } finally { await fs.rm(out, { force: true }); }
 });
 handle('pickImage', async () => {
-  const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: 'Ảnh', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'] }] });
+  const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters: [{ name: tr('Ảnh'), extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'] }] });
   if (r.canceled) return null;
   const f = r.filePaths[0], ext = path.extname(f).slice(1).toLowerCase();
   if ((await fs.stat(f)).size > 30e6) throw new Error('Ảnh này quá lớn (trên 30 MB).');
   return `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,${(await fs.readFile(f)).toString('base64')}`;
 });
 const seriesFile = (id: string) => { if (!/^\w+$/.test(id)) throw new Error('Mã bảng không hợp lệ'); return data('series', id + '.json'); };
+handle('setLang', (l: Lang) => { setLang(l); });
+handle('reload', () => { win?.webContents.reload(); });
 handle('version', () => app.getVersion());
 handle('updateCheck', () => checkUpdate());
 handle('updateDownload', () => job('update', (s) => downloadUpdate(s, (label, p) => send('progress', 'update', label, p))));
@@ -210,7 +223,7 @@ handle('exportDub', (id: string, dub: any, duration: number, out: string) => job
 handle('asrInfo', (e: Engine, careful: boolean) => asrInfo(e, careful));
 handle('asrRemove', (e: Engine, careful: boolean) => removeModel(e, careful));
 handle('asrFolder', async () => {
-  const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], title: 'Chọn nơi lưu mô hình nghe' });
+  const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], title: tr('Chọn nơi lưu mô hình nghe') });
   if (!r.canceled) await setModelRoot(r.filePaths[0]);
 });
 handle('asr', (o: Parameters<typeof transcribe>[0]) => job('asr', async (s) => {
@@ -220,7 +233,7 @@ handle('asr', (o: Parameters<typeof transcribe>[0]) => job('asr', async (s) => {
 }));
 handle('scanFolder', async (dir: string | null, langName: string, to: string) => {
   if (!dir) {
-    const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory'], title: 'Chọn thư mục chứa video' });
+    const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory'], title: tr('Chọn thư mục chứa video') });
     if (r.canceled) return null;
     dir = r.filePaths[0];
   }
@@ -264,16 +277,18 @@ function create() {
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false, spellcheck: false },
   });
   Menu.setApplicationMenu(null);
+  // Giao diện nạp lại thì đếm tin từ đầu
+  win.webContents.on('did-start-loading', () => { sent = 0; });
   win.once('ready-to-show', () => win?.show());
   win.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith('https://')) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   if (DEV) win.webContents.on('before-input-event', (_e, i) => { if (i.key === 'F12' && i.type === 'keyDown') win?.webContents.toggleDevTools(); });
   win.on('close', (e) => {
-    if (batching && dialog.showMessageBoxSync(win!, { type: 'question', buttons: ['Ở lại', 'Thoát'], defaultId: 0, cancelId: 0, message: 'Đang làm phụ đề cả thư mục.', detail: 'Thoát thì dừng lại. Tập đã xong vẫn còn, lần sau chọn lại thư mục để làm tiếp.' }) === 0) return e.preventDefault();
+    if (batching && dialog.showMessageBoxSync(win!, { type: 'question', buttons: [tr('Ở lại'), tr('Thoát')], defaultId: 0, cancelId: 0, message: tr('Đang làm phụ đề cả thư mục.'), detail: tr('Thoát thì dừng lại. Tập đã xong vẫn còn, lần sau chọn lại thư mục để làm tiếp.') }) === 0) return e.preventDefault();
     if (!dirty) return;
     const r = dialog.showMessageBoxSync(win!, {
-      type: 'question', buttons: ['Ở lại', 'Thoát không lưu'], defaultId: 0, cancelId: 0,
-      message: 'Dự án có thay đổi chưa lưu.', detail: 'Bản nháp vẫn được giữ lại và có thể khôi phục ở lần mở sau.',
+      type: 'question', buttons: [tr('Ở lại'), tr('Thoát không lưu')], defaultId: 0, cancelId: 0,
+      message: tr('Dự án có thay đổi chưa lưu.'), detail: tr('Bản nháp vẫn được giữ lại và có thể khôi phục ở lần mở sau.'),
     });
     if (r === 0) e.preventDefault();
   });

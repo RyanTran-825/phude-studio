@@ -2,7 +2,7 @@
 import { _electron } from 'playwright-core';
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 const D = path.resolve(process.argv[2]);
-const app = await _electron.launch({ args: ['.', '--no-sandbox', `--user-data-dir=${fs.mkdtempSync(path.join(os.tmpdir(), 'phude-f-'))}`] });
+const app = await _electron.launch({ args: ['.', '--no-sandbox', '--lang=vi', `--user-data-dir=${fs.mkdtempSync(path.join(os.tmpdir(), 'phude-f-'))}`] });
 const page = await app.firstWindow();
 const menu = async (n) => { await page.getByRole('button', { name: 'Mở', exact: true }).click(); await page.locator('[role=menuitem]').filter({ has: page.getByText(n, { exact: true }) }).click(); };
 await app.evaluate(({ dialog }) => { dialog.showMessageBoxSync = () => 1; });

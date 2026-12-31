@@ -1,3 +1,4 @@
+import { tx } from '../core/i18n';
 import { useEffect, useState } from 'react';
 import { clock, get, set, useApp } from './store';
 
@@ -41,8 +42,8 @@ export function DinoProgress({ p, size = 34 }: { p: number | null; size?: number
 
 const about = () => set({
   ask: {
-    title: 'PhuDe Studio', body: 'Dino và Trần Nhã Phương cùng làm. Dino chỉ ở trong ứng dụng, không bao giờ in lên video của bạn.',
-    options: [{ label: 'GitHub của Phương', run: () => window.open('https://github.com/RyanTran-825') }],
+    title: 'PhuDe Studio', body: tx('Dino và Trần Nhã Phương cùng làm. Dino chỉ ở trong ứng dụng, không bao giờ in lên video của bạn.'),
+    options: [{ label: tx('GitHub của Phương'), run: () => window.open('https://github.com/RyanTran-825') }],
   },
 });
 
@@ -59,7 +60,7 @@ export function DinoBrand() {
     return () => { clearInterval(id); ev.forEach((e) => removeEventListener(e, wake)); };
   }, []);
   return (
-    <button className="brand" onClick={about} title="Về ứng dụng này">
+    <button className="brand" onClick={about} title={tx('Về ứng dụng này')}>
       <Dino size={36} mood={working ? 'run' : asleep ? 'sleep' : dub ? 'listen' : 'idle'} />
       <strong><span>Phụ</span> <span>Đề</span></strong>
     </button>

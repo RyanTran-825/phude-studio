@@ -91,8 +91,11 @@ async function gemini(req: TranslateReq, key: string, signal: AbortSignal, onPar
   const gate = geminiGate(key, req.model, signal, (t) => onStatus(t, at / req.lines.length), req.onBusy, req.resume);
   const base = setting(req);
   let refused = '', done = 0;
-  const send = async (prompt: string[], schema: object = LIST, rounds?: number) => {
-    const j = await gate.send({ contents: [{ role: 'user', parts: [{ text: prompt.filter(Boolean).join('\n\n') }] }], generationConfig: { responseMimeType: 'application/json', responseSchema: schema } }, 300000, rounds);
+  /** onItems: gọi dần khi AI viết xong thêm vài mục, không đợi cả nhóm */
+  type OnItems = (got: Map<number, string>) => void;
+  const live = (f: OnItems) => { let last = 0; return (text: string) => { const now = Date.now(); if (now - last < 350) return; last = now; f(readList(text)); }; };
+  const send = async (prompt: string[], schema: object = LIST, rounds?: number, onItems?: OnItems) => {
+    const j = await gate.send({ contents: [{ role: 'user', parts: [{ text: prompt.filter(Boolean).join('\n\n') }] }], generationConfig: { responseMimeType: 'application/json', responseSchema: schema } }, 300000, rounds, onItems && live(onItems));
     // Gemini từ chối cả nhóm vì một vài câu: coi như thiếu, rồi hỏi lại theo nhóm nhỏ hơn
     try { return readList(textOf(j)); } catch (e: any) { refused = e.message; return new Map<number, string>(); }
   };
@@ -100,7 +103,7 @@ async function gemini(req: TranslateReq, key: string, signal: AbortSignal, onPar
   let tail: string[] = [];
   /** Kết quả dùng được: có chữ và đúng là tiếng cần dịch */
   const good = (x: Item, t?: string) => !!t && (req.from === req.to || !stillForeign(x.goc, t, req.to));
-  const draft = (list: Item[], next: Item[], again = false, self = false) => send([
+  const draft = (list: Item[], next: Item[], again = false, self = false, onItems?: OnItems) => send([
     ...base,
     `Nhiệm vụ: dịch phụ đề sang ${req.toName}. Các câu nối tiếp nhau, hãy đọc cả đoạn trước khi viết.`,
     `Mỗi mục vào phải có đúng một mục ra cùng số i. t là bản dịch ${req.toName}, không bao giờ là câu gốc. Không gộp, không tách, không thêm ghi chú. Đặt dấu câu đầy đủ, đúng chỗ ngắt nghỉ khi nói. ${FIELDS}`,
@@ -109,15 +112,15 @@ async function gemini(req: TranslateReq, key: string, signal: AbortSignal, onPar
     next.length ? `Các câu ngay sau đó (chỉ để hiểu ngữ cảnh, không dịch):\n${next.map((x) => `${x.who ? `[${x.who}] ` : ''}${x.goc}`).join('\n')}` : '',
     self ? `Với mỗi mục, viết "nhap" trước: bản dịch nháp đủ ý. Rồi đọc "nhap" thành tiếng như diễn viên đang diễn và viết "t": lời thoại cuối cùng, đã sửa mùi dịch, xưng hô, giọng nhân vật và độ dài. Nháp đã ổn thì "t" giống "nhap". Không để trống "t".` : '',
     `Dữ liệu cần dịch:\n${JSON.stringify(list)}`,
-  ], self ? SELF : LIST);
-  const refine = (list: Item[], out: string[], rounds: number | undefined, keep?: boolean[]) => send([
+  ], self ? SELF : LIST, undefined, onItems);
+  const refine = (list: Item[], out: string[], rounds: number | undefined, keep?: boolean[], onItems?: OnItems) => send([
     ...base,
     `Nhiệm vụ: biên tập lời thoại ${req.toName}. "nhap" là bản nháp cần biên tập, "goc" chỉ để đối chiếu ý. Đọc thành tiếng cả đoạn "nhap" như diễn viên đang diễn, rồi viết lại những câu: nghe ra mùi dịch, dài dòng, đối đáp không ăn khớp, sai giọng nhân vật, sai xưng hô, sai ý, hoặc câu đùa không buồn cười. Câu đã ổn thì chép lại y nguyên "nhap". Mục có "nhap" rỗng là câu bị sót: dịch mới từ "goc" cho khớp các câu quanh nó.`,
     keep ? 'Mục có "xong": true là câu đã duyệt, chỉ để đọc cho hiểu mạch thoại: không sửa và không trả về.' : '',
     `Trả đủ mọi mục${keep ? ' còn lại' : ''}, đúng số i, t là lời thoại cuối cùng bằng ${req.toName}, tuyệt đối không trả lại hay sửa "goc". ${FIELDS}`,
     tail.length ? `Các câu ngay trước đó:\n${tail.join('\n')}` : '',
     `Bản nháp:\n${JSON.stringify(list.map((x, k) => ({ ...x, nhap: out[k], ...(keep?.[k] ? { xong: true } : {}) })))}`,
-  ], LIST, rounds);
+  ], LIST, rounds, onItems);
   if (req.drafts) {
     // Chỉ trau chuốt phần còn nợ. Dòng nào chưa xong thì trả rỗng để giữ nguyên bản đang có.
     for (const [k, end] of ends.entries()) {
@@ -135,7 +138,21 @@ async function gemini(req: TranslateReq, key: string, signal: AbortSignal, onPar
     const i = k ? ends[k - 1] : 0, list = items.slice(i, end), next = items.slice(end, end + 12);
     at = i;
     onStatus(`Đang dịch câu ${i + 1} đến ${end}`, i / items.length);
-    const got = await draft(list, next, false, !polish);
+    /** Đưa những câu vừa viết xong lên màn hình ngay. rough: còn chờ trau chuốt */
+    const shown = new Map<number, string>();
+    const show = (m: Map<number, string>, rough: boolean) => {
+      let run: string[] = [], from = 0;
+      const push = () => { if (run.length) onPart(from, run, run.map(() => rough)); run = []; };
+      for (const x of list) {
+        const t = m.get(x.i), mark = t + (rough ? '~' : '');
+        if (!good(x, t) || shown.get(x.i) === mark) { push(); continue; }
+        shown.set(x.i, mark);
+        if (!run.length) from = x.i;
+        run.push(t!);
+      }
+      push();
+    };
+    const got = await draft(list, next, false, !polish, (m) => show(m, !!req.polish));
     const missing = () => list.filter((x) => !good(x, got.get(x.i)));
     /** Hỏi lại câu thiếu. Thiếu nhiều thì chia nhỏ dần để khoanh vùng câu làm AI bỏ dở. */
     let again = 0;
@@ -154,8 +171,9 @@ async function gemini(req: TranslateReq, key: string, signal: AbortSignal, onPar
     if (polish && missing().length < list.length) {
       onStatus(`Đang trau chuốt câu ${i + 1} đến ${end}`, (i + list.length / 2) / items.length);
       try {
-        const better = await refine(list, result(), req.onBusy === 'wait' ? 5 : 2);
-        for (const x of list) { const b = better.get(x.i); if (good(x, b)) { got.set(x.i, b!); polished.add(x.i); } }
+        show(got, true);
+        const take = (m: Map<number, string>) => { for (const x of list) { const b = m.get(x.i); if (good(x, b)) { got.set(x.i, b!); polished.add(x.i); } } };
+        take(await refine(list, result(), req.onBusy === 'wait' ? 5 : 2, undefined, (m) => { take(m); show(m, false); }));
         fails = 0;
       } catch (e) {
         // Lượt hai chỉ để hay hơn: hỏng thì vẫn giao bản nháp và ghi nợ để trau chuốt bù sau; hỏng hai lần liền thì thôi, khỏi tốn lượt

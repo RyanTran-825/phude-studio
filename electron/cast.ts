@@ -13,6 +13,8 @@ export interface CastReq {
   /** Câu người dùng đã xác nhận người nói, nằm trong đoạn này */
   known: { start: number; end: number; text: string; who: string }[];
   table: string; before: string[];
+  /** Giao diện tiếng Anh: mô tả nhân vật viết bằng tiếng Anh */
+  en?: boolean;
   toName: string; vi: boolean; note?: string; model?: string; onBusy?: OnBusy; resume?: boolean;
 }
 const clock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
@@ -69,6 +71,7 @@ export async function scanCast(r: CastReq, key: string, tmp: string, signal: Abo
       'jokes: những câu là trò đùa, chơi chữ, nói mỉa, nhại, hoặc nhắc lại câu đùa trước. why giải thích ngắn vì sao buồn cười và nên giữ điều gì khi dịch.',
       `terms: tên món, địa danh, chiêu thức, biệt danh, câu cửa miệng lặp lại nhiều lần mà bảng chưa có. vi là cách dịch sang ${r.toName} nên dùng thống nhất. Tên người thường thì bỏ qua.`,
     ].join('\n'),
+    r.en ? 'Người dùng đọc tiếng Anh: viết about, brief, why và các tên gọi bằng đặc điểm bằng tiếng Anh.' : '',
     r.before.length ? `Các câu ngay trước đoạn này:\n${r.before.join('\n')}` : '',
     `Các câu cần xác định:\n${r.lines.map((l) => `${l.i} [${clock(l.start - base)}-${clock(l.end - base)}] ${l.text}`).join('\n')}`,
   ].filter(Boolean).join('\n\n') });

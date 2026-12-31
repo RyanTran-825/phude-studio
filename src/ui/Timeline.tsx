@@ -1,4 +1,5 @@
-import { UpdateButton } from './Update';
+import { getLang, tx } from '../core/i18n';
+import { LangButton, UpdateButton } from './Update';
 import { useEffect, useRef, useState } from 'react';
 import { clock, edit, endGesture, get, patchCue, set, useApp } from './store';
 import { Cue, DstCue, Track } from '../core/types';
@@ -14,22 +15,7 @@ const C = { bg: '#1f2833', ruler: '#2e3a49', tick: '#5b6c82', text: '#a9b6c5', w
 
 type Drag = { kind: 'seek' } | { kind: 'move' | 'start' | 'end'; track: Track; id: string; grab: number; start: number; end: number; mate?: string };
 
-const shortcuts = () => set({ ask: { title: 'Phím tắt và cách kéo', options: [], body: `Xem video
-Space: phát, dừng
-Mũi tên trái, phải: tua 1 giây; giữ Shift: 5 giây
-, và . : lùi, tới một khung hình
-F: toàn màn hình. T: phóng to khung video
-
-Sửa câu
-Mũi tên lên, xuống: câu trước, câu sau
-[ và ]: đặt giờ bắt đầu, kết thúc tại vị trí phát
-S: ngắt câu dịch đang chọn. Delete: xóa câu
-Ctrl + Z, Ctrl + Y: hoàn tác, làm lại
-
-Trên timeline
-Kéo câu để dời, kéo mép để đổi giờ. Bấm đúp để nghe câu đó
-Lăn chuột để cuộn, Ctrl + lăn để phóng
-Giữ Alt khi kéo để không hít vào mốc` } });
+const shortcuts = () => set({ ask: { title: tx('Phím tắt và cách kéo'), options: [], body: tx('Xem video\nSpace: phát, dừng\nMũi tên trái, phải: tua 1 giây; giữ Shift: 5 giây\n, và . : lùi, tới một khung hình\nF: toàn màn hình. T: phóng to khung video\n\nSửa câu\nMũi tên lên, xuống: câu trước, câu sau\n[ và ]: đặt giờ bắt đầu, kết thúc tại vị trí phát\nS: ngắt câu dịch đang chọn. Delete: xóa câu\nCtrl + Z, Ctrl + Y: hoàn tác, làm lại\n\nTrên timeline\nKéo câu để dời, kéo mép để đổi giờ. Bấm đúp để nghe câu đó\nLăn chuột để cuộn, Ctrl + lăn để phóng\nGiữ Alt khi kéo để không hít vào mốc') } });
 
 export function Timeline() {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -129,7 +115,7 @@ export function Timeline() {
       }
       g.fillStyle = '#26303d'; g.fillRect(0, RULER, LABEL, H);
       g.font = '600 12px "Be Vietnam Pro"';
-      ([['Âm thanh', Y.wave + WAVE / 2, C.text], ['Câu gốc', Y.src + ROW / 2, C.src], ['Câu dịch', Y.dst + ROW / 2, C.dst], ['Giọng đọc', Y.dub + DUB / 2, C.dub]] as const)
+      ([[tx('Âm thanh'), Y.wave + WAVE / 2, C.text], [(getLang() === 'en' ? 'Original' : 'Câu gốc'), Y.src + ROW / 2, C.src], [(getLang() === 'en' ? 'Translated' : 'Câu dịch'), Y.dst + ROW / 2, C.dst], [tx('Giọng đọc'), Y.dub + DUB / 2, C.dub]] as const)
         .forEach(([t, y, col]) => { g.fillStyle = col; g.fillText(t, 12, y); });
       // Ranh giới các phần khi video dùng nhiều file phụ đề
       const seen = new Set<number>();
@@ -140,7 +126,7 @@ export function Timeline() {
         const bx = xOf(c.start);
         if (bx < LABEL || bx > W) continue;
         g.fillStyle = C.src; g.fillRect(bx - 1, RULER, 2, H - RULER);
-        g.font = '600 11px "Be Vietnam Pro"'; const t = `Phần ${p + 1}`, tw = g.measureText(t).width + 10;
+        g.font = '600 11px "Be Vietnam Pro"'; const t = tx`Phần ${p + 1}`, tw = g.measureText(t).width + 10;
         g.fillRect(bx - 1, RULER, tw, 16); g.fillStyle = C.ink; g.fillText(t, bx + 4, RULER + 8);
       }
       const x = xOf(clock.t);
@@ -241,8 +227,8 @@ export function Timeline() {
       <canvas ref={ref} style={{ height: TIMELINE_H }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onDoubleClick={(e) => { const h = hit(e.nativeEvent.offsetX, e.nativeEvent.offsetY); if (h) clock.playRange(h.start, h.end); }} />
       <div className="timeline-foot">
-        <button className="link muted" onClick={shortcuts}>Phím tắt và cách kéo</button>
-        <UpdateButton /><label className="inline" title="Ctrl + lăn chuột trên timeline">Phóng timeline <input type="range" min={0} max={100} value={(Math.log(zoom / 2) / Math.log(250)) * 100} onChange={(e) => setPx(2 * 250 ** (+e.target.value / 100))} /></label>
+        <button className="link muted" onClick={shortcuts}>{tx('Phím tắt và cách kéo')}</button>
+        <LangButton /><UpdateButton /><label className="inline" title={tx('Ctrl + lăn chuột trên timeline')}>{tx('Phóng timeline')}{' '}<input type="range" min={0} max={100} value={(Math.log(zoom / 2) / Math.log(250)) * 100} onChange={(e) => setPx(2 * 250 ** (+e.target.value / 100))} /></label>
       </div>
     </section>
   );

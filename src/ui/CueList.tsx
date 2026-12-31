@@ -1,3 +1,4 @@
+import { tx } from '../core/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { clock, openSource, openTranslation, set, useApp } from './store';
 import { Cue, DstCue, Track } from '../core/types';
@@ -18,10 +19,10 @@ export function CueList() {
     const fast = dst.filter((d) => cps(d) > maxCps * 1.15), rough = roughCues(src, dst), none = dst.length ? untranslated(src, dst) : [];
     const kin = (ids: string[]) => { const s = new Set(ids); return new Set([...ids, ...dst.filter((d) => d.srcIds.some((id) => s.has(id))).map((d) => d.id)]); };
     return ([
-      ['unsure', 'Nghe chưa rõ', src.filter((c) => c.unsure).length, () => kin(src.filter((c) => c.unsure).map((c) => c.id))],
-      ['none', 'Chưa dịch', none.length, () => kin(none.map((c) => c.id))],
-      ['rough', 'Chưa trau chuốt', rough.length, () => kin(rough.map((c) => c.id))],
-      ['fast', 'Hiện quá nhanh', fast.length, () => new Set(fast.flatMap((d) => [d.id, ...d.srcIds]))],
+      ['unsure', tx('Nghe chưa rõ'), src.filter((c) => c.unsure).length, () => kin(src.filter((c) => c.unsure).map((c) => c.id))],
+      ['none', tx('Chưa dịch'), none.length, () => kin(none.map((c) => c.id))],
+      ['rough', tx('Chưa trau chuốt'), rough.length, () => kin(rough.map((c) => c.id))],
+      ['fast', tx('Hiện quá nhanh'), fast.length, () => new Set(fast.flatMap((d) => [d.id, ...d.srcIds]))],
     ] as [string, string, number, () => Set<string>][]).filter((x) => x[2] > 0);
   }, [src, dst, maxCps]);
   const filter = todo.find((x) => x[0] === want);
@@ -68,20 +69,20 @@ export function CueList() {
     return (
       <aside className="list empty">
         <Dino size={56} mood="sleep" />
-        <p>Chưa có phụ đề nên Dino đang ngủ.</p>
-        <button className="primary" onClick={() => openSource()}>Mở phụ đề gốc</button>
-        <button onClick={() => openTranslation()}>Mở bản đã dịch</button>
-        <button onClick={() => set({ tab: 'translate' })}>Chưa có phụ đề, tạo từ âm thanh</button>
-        <p className="hint">Nhận SRT, VTT, ASS. Phụ đề chia nhiều phần thì chọn hết các file cùng lúc.</p>
+        <p>{tx('Chưa có phụ đề nên Dino đang ngủ.')}</p>
+        <button className="primary" onClick={() => openSource()}>{tx('Mở phụ đề gốc')}</button>
+        <button onClick={() => openTranslation()}>{tx('Mở bản đã dịch')}</button>
+        <button onClick={() => set({ tab: 'translate' })}>{tx('Chưa có phụ đề, tạo từ âm thanh')}</button>
+        <p className="hint">{tx('Nhận SRT, VTT, ASS. Phụ đề chia nhiều phần thì chọn hết các file cùng lúc.')}</p>
       </aside>
     );
   const a = Math.max(0, Math.floor(top / H) - 6), b = Math.min(rows.length, Math.ceil((top + h) / H) + 6);
   return (
     <aside className="list">
       <div className="list-head">
-        <input type="search" title={`${src.length} gốc, ${dst.length} dịch`} placeholder="Tìm trong phụ đề" value={q} onChange={(e) => setQ(e.target.value)} />
-        {todo.length > 0 ? <select aria-label="Lọc câu" value={filter ? want : 'all'} onChange={(e) => setWant(e.target.value)}><option value="all">Mọi câu</option>{todo.map(([k, l, n]) => <option key={k} value={k}>{l} ({n})</option>)}</select>
-          : <span className="muted">{src.length || dst.length} câu</span>}
+        <input type="search" title={tx`${src.length} gốc, ${dst.length} dịch`} placeholder={tx('Tìm trong phụ đề')} value={q} onChange={(e) => setQ(e.target.value)} />
+        {todo.length > 0 ? <select aria-label={tx('Lọc câu')} value={filter ? want : 'all'} onChange={(e) => setWant(e.target.value)}><option value="all">{tx('Mọi câu')}</option>{todo.map(([k, l, n]) => <option key={k} value={k}>{l} ({n})</option>)}</select>
+          : <span className="muted">{tx`${src.length || dst.length} câu`}</span>}
       </div>
       <div className="rows" ref={box} onScroll={(e) => setTop(e.currentTarget.scrollTop)}>
         <div style={{ height: rows.length * H, position: 'relative' }}>
@@ -93,9 +94,9 @@ export function CueList() {
                 <span className="n">{r.n ?? ''}</span>
                 <span className="t">{r.track === 'src' || alone(d) ? formatTime(r.cue.start, '.').replace(/^00:/, '').slice(0, -4) : ''}</span>
                 <span className="x">{speakerName(series, r.cue) && <b className="by">{speakerName(series, r.cue)}</b>}{r.cue.text.replace(/\n/g, ' ')}</span>
-                {r.cue.unsure && <span className="flag" role="img" aria-label="Nghe chưa rõ" title={`Nghe chưa rõ: ${r.cue.unsure.join(', ')}`} />}
-                {r.track === 'dst' && d.rough && <span className="flag soft" role="img" aria-label="Chưa trau chuốt" title="Mới là bản nháp, chưa được trau chuốt" />}
-                {r.track === 'dst' && fast && <span className="flag" role="img" aria-label="Hiện quá nhanh" title={`Hiện quá nhanh: ${Math.round(cps(d))} ký tự mỗi giây`} />}
+                {r.cue.unsure && <span className="flag" role="img" aria-label={tx('Nghe chưa rõ')} title={tx`Nghe chưa rõ: ${r.cue.unsure.join(', ')}`} />}
+                {r.track === 'dst' && d.rough && <span className="flag soft" role="img" aria-label={tx('Chưa trau chuốt')} title={tx('Mới là bản nháp, chưa được trau chuốt')} />}
+                {r.track === 'dst' && fast && <span className="flag" role="img" aria-label={tx('Hiện quá nhanh')} title={tx`Hiện quá nhanh: ${Math.round(cps(d))} ký tự mỗi giây`} />}
               </button>
             );
           })}

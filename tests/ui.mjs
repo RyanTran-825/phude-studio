@@ -3,7 +3,7 @@
 import { _electron } from 'playwright-core';
 import fs from 'node:fs'; import path from 'node:path';
 const D = path.resolve(process.argv[2]), U = path.join(D, 'user-ui'); fs.rmSync(U, { recursive: true, force: true });
-const app = await _electron.launch({ args: ['.', '--no-sandbox', `--user-data-dir=${U}`] });
+const app = await _electron.launch({ args: ['.', '--no-sandbox', '--lang=vi', `--user-data-dir=${U}`] });
 const page = await app.firstWindow(), errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
 await page.setViewportSize({ width: 1440, height: 860 });
 await app.evaluate(({ dialog, safeStorage }) => {
@@ -12,6 +12,7 @@ await app.evaluate(({ dialog, safeStorage }) => {
   globalThis.fetch = async (_u, init) => {
     const text = JSON.parse(init.body).contents[0].parts.at(-1).text, reply = (o) => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(o) }] } }] });
     await new Promise((r) => setTimeout(r, 300));
+    if (globalThis.slow && text.includes('Bản nháp:\n')) await new Promise((r) => setTimeout(r, 2500));
     if (text.includes('Bản nháp:\n')) { const it = JSON.parse(text.split('Bản nháp:\n')[1]), todo = it.filter((x) => !x.xong); globalThis.sent.push({ polish: todo.length, all: it.length }); return reply(todo.filter((x, k) => !globalThis.partial || k % 2).map((x) => ({ i: x.i, t: 'Bản đã trau chuốt nè.' }))); }
     const it = JSON.parse(text.split('Dữ liệu cần dịch:\n')[1]); globalThis.sent.push({ draft: it.length }); return reply(it.map((x) => ({ i: x.i, t: 'Đây là bản nháp thôi.' })));
   };
@@ -45,6 +46,11 @@ await page.locator('.row.dst').first().click(); await page.locator('.editor.dst 
 await btn.click(); await page.locator('.jobcard.ok', { hasText: 'trau chuốt xong' }).waitFor({ timeout: 30000 }); s = await app.evaluate(() => globalThis.sent); must(s.at(-1).polish === left && s.length === 4, `bấm nút: một lượt, đúng ${left} câu`); must(await btn.count() === 0, 'xong thì nút biến mất');
 await page.waitForTimeout(300); const all = await page.locator('.row.dst .x').allInnerTexts(); must(!all.some((x) => x.includes('nháp')) && all.includes('Câu tôi tự sửa'), 'không còn bản nháp, câu tự sửa còn nguyên'); await shot('xong');
 await page.keyboard.press('Control+z'); await page.waitForTimeout(200); must((await page.locator('.row.dst .x').allInnerTexts()).some((x) => x.includes('nháp')), 'hoàn tác được');
+// bản nháp hiện trước khi trau chuốt xong; sửa trong lúc chờ thì không bị ghi đè
+await app.evaluate(() => { globalThis.slow = true; }); await page.getByLabel('Lọc câu').selectOption('all').catch(() => {}); await tab('Dịch'); await page.getByRole('button', { name: 'Dịch 12 câu' }).click(); await page.locator('dialog.ask').getByRole('button', { name: 'Thay cả câu đã sửa' }).click();
+await page.waitForFunction(() => [...document.querySelectorAll('.row.dst .x')].filter((x) => x.textContent.includes('nháp')).length > 5, null, { timeout: 2300 }); must(true, 'bản nháp hiện ra ngay, không chờ trau chuốt'); await shot('hien-dan');
+await page.locator('.row.dst').nth(1).click(); await page.locator('.editor.dst textarea').first().fill('Sửa giữa chừng'); await tab('Dịch'); await page.locator('.jobcard.ok').waitFor({ timeout: 30000 }); await page.waitForTimeout(200);
+{ const x = await page.locator('.row.dst .x').allInnerTexts(); must(x[1] === 'Sửa giữa chừng', 'câu sửa trong lúc AI đang làm được giữ nguyên'); must(!x.some((y) => y.includes('nháp')), 'các câu khác đã được trau chuốt'); }
 for (const n of ['Căn giờ', 'Kiểu chữ', 'Thuyết minh']) { await tab(n); await page.waitForTimeout(150); await shot(n.replace(' ', '')); }
 await page.getByRole('button', { name: 'Phím tắt và cách kéo' }).click(); await shot('phim-tat'); await page.locator('dialog.ask').getByRole('button', { name: 'Đóng' }).click();
 await page.setViewportSize({ width: 1100, height: 680 }); await tab('Dịch'); await page.waitForTimeout(300); await shot('nho'); must(await page.evaluate(() => { const t = document.querySelector('.transport'); return t.scrollWidth <= t.clientWidth + 1; }), 'cửa sổ nhỏ: thanh điều khiển không tràn');

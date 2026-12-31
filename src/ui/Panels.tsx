@@ -1,3 +1,4 @@
+import { tr, tx } from '../core/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { clock, edit, endGesture, familyOf, findPart, finish, get, guard, openTranslation, patchCue, removeCue, set, setBusy, setDub, setStyle, shiftPart, task, toast, useApp } from './store';
 import { DstCue, DubClip, FitOptions, newId, TextStyle, Track, defaultText } from '../core/types';
@@ -36,9 +37,9 @@ function SplitBar({ parts, range }: { parts: DstCue[]; range: [number, number] }
   };
   return (
     <div className="splitbar" ref={ref}>
-      <div className="sb-src" style={{ left: pct(range[0]), width: `${((range[1] - range[0]) / span) * 100}%` }}>Câu gốc {((range[1] - range[0]) / 1000).toFixed(1)} giây</div>
+      <div className="sb-src" style={{ left: pct(range[0]), width: `${((range[1] - range[0]) / span) * 100}%` }}>{tx`Câu gốc ${((range[1] - range[0]) / 1000).toFixed(1)} giây`}</div>
       {parts.map((p, i) => <div key={p.id} className="sb-dst" style={{ left: pct(p.start), width: `${((p.end - p.start) / span) * 100}%` }}>{i + 1}</div>)}
-      {parts.slice(0, -1).map((p, i) => <i key={p.id} className="sb-grip" title="Kéo để chia lại thời gian" style={{ left: pct((p.end + parts[i + 1].start) / 2) }} onPointerDown={grab(i)} />)}
+      {parts.slice(0, -1).map((p, i) => <i key={p.id} className="sb-grip" title={tx('Kéo để chia lại thời gian')} style={{ left: pct((p.end + parts[i + 1].start) / 2) }} onPointerDown={grab(i)} />)}
     </div>
   );
 }
@@ -52,32 +53,32 @@ function CueEditor({ c, track, index }: { c: DstCue; track: Track; index?: numbe
   return (
     <div className={`editor ${track}${sel ? ' sel' : ''}`} onFocus={pick}>
       <div className="editor-head">
-        <b>{track === 'src' ? 'Câu gốc' : `Câu dịch${index ? ' ' + index : ''}`}</b>
-        {track === 'dst' && <span className={fast ? 'warn' : 'muted'}>{speed} ký tự/giây</span>}
+        <b>{track === 'src' ? tx('Câu gốc') : tx`Câu dịch${index ? ' ' + index : ''}`}</b>
+        {track === 'dst' && <span className={fast ? 'warn' : 'muted'}>{tx`${speed} ký tự/giây`}</span>}
         <span className="grow" />
-        {track === 'dst' && c.locked && <button className="link" title="Câu này đã chỉnh giờ tay nên lệnh căn tự động bỏ qua" onClick={() => patchCue('dst', c.id, { locked: false })}><Icon n="lock" />Mở khóa giờ</button>}
-        <button className="icon" title="Xóa câu" onClick={() => removeCue(track, c.id)}><Icon n="x" /></button>
+        {track === 'dst' && c.locked && <button className="link" title={tx('Câu này đã chỉnh giờ tay nên lệnh căn tự động bỏ qua')} onClick={() => patchCue('dst', c.id, { locked: false })}><Icon n="lock" />{tx('Mở khóa giờ')}</button>}
+        <button className="icon" title={tx('Xóa câu')} onClick={() => removeCue(track, c.id)}><Icon n="x" /></button>
       </div>
       <textarea ref={area} rows={2} value={c.text} spellCheck={false} onChange={(e) => patchCue(track, c.id, { text: e.target.value }, 'text' + c.id)}
         onKeyDown={(e) => { if (track === 'dst' && e.ctrlKey && e.key === 'Enter') { e.preventDefault(); edit({ dst: splitDst(get().dst, c.id, area.current!.selectionStart) }); } }} />
       {track === 'src' && <SpeakerRow id={c.id} />}
-      {c.unsure && <p className="unsure">Nghe chưa rõ: <b>{c.unsure.join(', ')}</b> <button className="link" onClick={() => edit({ src: get().src.map((x) => (x.id === c.id ? { ...x, unsure: undefined } : x)) })}>Đã đúng</button></p>}
+      {c.unsure && <p className="unsure">{tx('Nghe chưa rõ:')}{' '}<b>{c.unsure.join(', ')}</b> <button className="link" onClick={() => edit({ src: get().src.map((x) => (x.id === c.id ? { ...x, unsure: undefined } : x)) })}>{tx('Đã đúng')}</button></p>}
       <div className="editor-row">
-        <button title="Nghe riêng câu này" onClick={() => clock.playRange(c.start, c.end)}>Phát câu</button>
-        {track === 'dst' && <button title="Ctrl + Enter. Đặt con trỏ trong câu tại chỗ muốn ngắt" onMouseDown={(e) => e.preventDefault()} onClick={() => {
+        <button title={tx('Nghe riêng câu này')} onClick={() => clock.playRange(c.start, c.end)}>{tx('Phát câu')}</button>
+        {track === 'dst' && <button title={tx('Ctrl + Enter. Đặt con trỏ trong câu tại chỗ muốn ngắt')} onMouseDown={(e) => e.preventDefault()} onClick={() => {
           const el = area.current!;
           edit({ dst: splitDst(get().dst, c.id, document.activeElement === el ? el.selectionStart : undefined) });
-        }}>Ngắt câu</button>}
-        <button onClick={() => (track === 'dst' ? edit({ dst: mergeNext(get().dst, c.id) }) : mergeSource(c.id))}>Gộp với câu sau</button>
+        }}>{tx('Ngắt câu')}</button>}
+        <button onClick={() => (track === 'dst' ? edit({ dst: mergeNext(get().dst, c.id) }) : mergeSource(c.id))}>{tx('Gộp với câu sau')}</button>
       </div>
-      <Fold id="gio" title="Giờ" note={`${brief(c.start)} đến ${brief(c.end)}`}>
+      <Fold id="gio" title={tx('Giờ')} note={tx`${brief(c.start)} đến ${brief(c.end)}`}>
         <div className="editor-row">
-          <TimeInput label="Bắt đầu" value={c.start} onChange={(v) => v < c.end && patchCue(track, c.id, { start: v }, 'ts' + c.id)} />
-          <button title="Đặt giờ bắt đầu tại vị trí đang phát (phím [)" onClick={() => clock.t < c.end - 50 && patchCue(track, c.id, { start: Math.round(clock.t) })}>Bắt đầu tại đây</button>
+          <TimeInput label={tx('Bắt đầu')} value={c.start} onChange={(v) => v < c.end && patchCue(track, c.id, { start: v }, 'ts' + c.id)} />
+          <button title={tx('Đặt giờ bắt đầu tại vị trí đang phát (phím [)')} onClick={() => clock.t < c.end - 50 && patchCue(track, c.id, { start: Math.round(clock.t) })}>{tx('Bắt đầu tại đây')}</button>
         </div>
         <div className="editor-row">
-          <TimeInput label="Kết thúc" value={c.end} onChange={(v) => v > c.start && patchCue(track, c.id, { end: v }, 'te' + c.id)} />
-          <button title="Đặt giờ kết thúc tại vị trí đang phát (phím ])" onClick={() => clock.t > c.start + 50 && patchCue(track, c.id, { end: Math.round(clock.t) })}>Kết thúc tại đây</button>
+          <TimeInput label={tx('Kết thúc')} value={c.end} onChange={(v) => v > c.start && patchCue(track, c.id, { end: v }, 'te' + c.id)} />
+          <button title={tx('Đặt giờ kết thúc tại vị trí đang phát (phím ])')} onClick={() => clock.t > c.start + 50 && patchCue(track, c.id, { end: Math.round(clock.t) })}>{tx('Kết thúc tại đây')}</button>
         </div>
       </Fold>
     </div>
@@ -97,7 +98,7 @@ function Suggest({ srcIds }: { srcIds: string[] }) {
   const ask = () => guard(async () => { setWait(true); try { const r = await suggest(srcIds); if (now.current === key) setList(r); } finally { setWait(false); } });
   return (
     <div className="suggest pad">
-      <button disabled={wait} onClick={ask}>{wait ? 'AI đang nghĩ' : list.length ? 'Gợi ý thêm' : 'Gợi ý cách nói khác'}</button>
+      <button disabled={wait} onClick={ask}>{wait ? tx('AI đang nghĩ') : list.length ? tx('Gợi ý thêm') : tx('Gợi ý cách nói khác')}</button>
       {list.map((t) => <button key={t} className="idea" onClick={() => useSuggestion(srcIds, t)}>{t}</button>)}
     </div>
   );
@@ -113,7 +114,7 @@ export function CuePanel() {
     set({ sel: { track, id } });
   };
   if (!fam.src.length && !fam.dst.length)
-    return <div className="panel-empty"><p>Chọn một câu trong danh sách hoặc trên timeline để sửa.</p><button onClick={() => add('src')}>Thêm câu gốc tại vị trí phát</button></div>;
+    return <div className="panel-empty"><p>{tx('Chọn một câu trong danh sách hoặc trên timeline để sửa.')}</p><button onClick={() => add('src')}>{tx('Thêm câu gốc tại vị trí phát')}</button></div>;
   const range = sourceRange(fam.src.map((c) => c.id), new Map(src.map((c) => [c.id, c])));
   return (
     <>
@@ -122,17 +123,16 @@ export function CuePanel() {
       {fam.dst.map((c, i) => <CueEditor key={c.id} c={c} track="dst" index={fam.dst.length > 1 ? i + 1 : undefined} />)}
       {fam.src.length > 0 && fam.dst.length > 0 && pref('engine', 'google') === 'gemini' && <Suggest srcIds={fam.src.map((c) => c.id)} />}
       <div className="editor-row pad">
-        {fam.src.length > 0 && fam.dst.length === 0 && <button onClick={() => add('dst', fam.src[0].id)}>Thêm câu dịch</button>}
-        {range && fam.dst.length > 0 && <button title="Bỏ khóa và chia lại giờ các phần này theo câu gốc" onClick={() => {
+        {fam.src.length > 0 && fam.dst.length === 0 && <button onClick={() => add('dst', fam.src[0].id)}>{tx('Thêm câu dịch')}</button>}
+        {range && fam.dst.length > 0 && <button title={tx('Bỏ khóa và chia lại giờ các phần này theo câu gốc')} onClick={() => {
           const s = get(), ids = new Set(fam.dst.map((d) => d.id));
           const re = fitToSource(s.src, fam.dst.map((d) => ({ ...d, locked: false })), s.fit, false);
           edit({ dst: [...s.dst.filter((d) => !ids.has(d.id)), ...re] });
-        }}>Căn lại theo câu gốc</button>}
-        <button onClick={() => add('src')}>Thêm câu gốc tại vị trí phát</button>
+        }}>{tx('Căn lại theo câu gốc')}</button>}
+        <button onClick={() => add('src')}>{tx('Thêm câu gốc tại vị trí phát')}</button>
       </div>
       {fam.dst.length > 0 && dub.enabled && (
-        <label className="field pad">Giọng đọc riêng cho câu này
-          <VoiceSelect value={fam.dst[0].voice ?? ''} allowDefault onChange={(voice) => { const ids = new Set(fam.dst.map((d) => d.id)); edit({ dst: get().dst.map((d) => (ids.has(d.id) ? { ...d, voice: voice || undefined } : d)) }); }} />
+        <label className="field pad">{tx('Giọng đọc riêng cho câu này')}<VoiceSelect value={fam.dst[0].voice ?? ''} allowDefault onChange={(voice) => { const ids = new Set(fam.dst.map((d) => d.id)); edit({ dst: get().dst.map((d) => (ids.has(d.id) ? { ...d, voice: voice || undefined } : d)) }); }} />
         </label>
       )}
     </>
@@ -144,22 +144,22 @@ type Scope = 'all' | 'after' | 'one';
 const both = (f: <T extends DstCue>(l: T[]) => T[]) => { const s = get(); edit({ src: f(s.src as DstCue[]), dst: f(s.dst) }); };
 const selected = () => { const s = get(); return s.sel && (s.sel.track === 'src' ? s.src : s.dst).find((c) => c.id === s.sel!.id); };
 
-const HOW = { keep: 'Giữ theo giờ trong file', sound: 'Đã khớp theo tiếng nói', guess: 'Chưa chắc, nên kiểm tra', user: 'Bạn đã chỉnh' };
+const HOW = { keep: tx('Giữ theo giờ trong file'), sound: tx('Đã khớp theo tiếng nói'), guess: tx('Chưa chắc, nên kiểm tra'), user: tx('Bạn đã chỉnh') };
 function PartsGroup() {
   const parts = useApp((s) => s.parts), src = useApp((s) => s.src);
   if (parts.length < 2) return null;
   return (
-    <Group title={`Phụ đề gồm ${parts.length} phần`} hint="Dời một phần thì bản dịch của phần đó đi theo, các phần khác đứng yên.">
+    <Group title={tx`Phụ đề gồm ${parts.length} phần`} hint={tx('Dời một phần thì bản dịch của phần đó đi theo, các phần khác đứng yên.')}>
       {parts.map((p, i) => {
         const first = src.find((c) => (c.part ?? 0) === i);
         if (!first) return null;
         return (
           <div className="part" key={i}>
-            <p><b>Phần {i + 1}</b> <span className="muted">{p.name}</span></p>
+            <p><b>{tx`Phần ${i + 1}`}</b> <span className="muted">{p.name}</span></p>
             <p className={p.how === 'guess' ? 'warn' : 'muted'}>{HOW[p.how]}</p>
-            <button className="late" title="Nghe từ câu này" onClick={() => { set({ sel: { track: 'src', id: first.id } }); clock.playRange(Math.max(0, first.start - 1000), first.end + 1500); }}>Nghe câu đầu: {first.text.replace(/\n/g, ' ')}</button>
-            <div className="editor-row"><TimeInput label={`Câu đầu của phần ${i + 1}`} value={first.start} onChange={(v) => shiftPart(i, v - first.start)} />
-              <button onClick={() => shiftPart(i, Math.round(clock.t) - first.start)}>Câu đầu ở vị trí phát</button><button onClick={() => findPart(i)}>Tự dò lại</button></div>
+            <button className="late" title={tx('Nghe từ câu này')} onClick={() => { set({ sel: { track: 'src', id: first.id } }); clock.playRange(Math.max(0, first.start - 1000), first.end + 1500); }}>{tx`Nghe câu đầu: ${first.text.replace(/\n/g, ' ')}`}</button>
+            <div className="editor-row"><TimeInput label={tx`Câu đầu của phần ${i + 1}`} value={first.start} onChange={(v) => shiftPart(i, v - first.start)} />
+              <button onClick={() => shiftPart(i, Math.round(clock.t) - first.start)}>{tx('Câu đầu ở vị trí phát')}</button><button onClick={() => findPart(i)}>{tx('Tự dò lại')}</button></div>
           </div>
         );
       })}
@@ -181,54 +181,52 @@ export function TimingPanel() {
     if (!ms) return;
     if (scope === 'all') return both((l) => shift(l, ms));
     const c = selected();
-    if (!c) return toast('Chọn một câu trước đã.', 'error');
+    if (!c) return toast(tx('Chọn một câu trước đã.'), 'error');
     if (scope === 'after') return both((l) => shift(l, ms, (x) => x.start >= c.start - 1));
     const f = familyOf(get()), ids = new Set([...f.src, ...f.dst].map((x) => x.id));
     both((l) => shift(l, ms, (x) => ids.has(x.id)));
   };
   const typed = () => Math.round(parseFloat(amount.replace(',', '.')) * 1000) || 0;
-  const mark = () => { const c = selected(); if (!c) return toast('Chọn câu phụ đề ứng với lời thoại đang nghe.', 'error'); setMarks((m) => [...m.filter((x) => x.id !== c.id), { id: c.id, was: c.start, now: Math.round(clock.t), text: c.text }].slice(-2)); };
+  const mark = () => { const c = selected(); if (!c) return toast(tx('Chọn câu phụ đề ứng với lời thoại đang nghe.'), 'error'); setMarks((m) => [...m.filter((x) => x.id !== c.id), { id: c.id, was: c.start, now: Math.round(clock.t), text: c.text }].slice(-2)); };
   const applyMarks = () => guard(async () => {
     const [a, b] = [...marks].sort((x, y) => x.was - y.was);
     const { scale, offset } = twoPoint(a.was, a.now, b.was, b.now);
-    both((l) => linear(l, scale, offset)); setMarks([]); toast('Đã kéo giãn phụ đề theo hai mốc.');
+    both((l) => linear(l, scale, offset)); setMarks([]); toast(tx('Đã kéo giãn phụ đề theo hai mốc.'));
   });
 
   return (
     <>
       <PartsGroup />
-      <Group title="Tự căn theo tiếng nói" hint="So nhịp lời thoại trong video với nhịp phụ đề để tìm độ lệch.">
-        <button className="primary" disabled={!energy || (!src.length && !dst.length)} onClick={() => guard(async () => setGuess(guessSync(energy!, src.length ? src : dst, 20)))}>Tìm độ lệch</button>
-        {!energy && <p className="hint">Cần mở video có tiếng và chờ đọc xong âm thanh.</p>}
+      <Group title={tx('Tự căn theo tiếng nói')} hint={tx('So nhịp lời thoại trong video với nhịp phụ đề để tìm độ lệch.')}>
+        <button className="primary" disabled={!energy || (!src.length && !dst.length)} onClick={() => guard(async () => setGuess(guessSync(energy!, src.length ? src : dst, 20)))}>{tx('Tìm độ lệch')}</button>
+        {!energy && <p className="hint">{tx('Cần mở video có tiếng và chờ đọc xong âm thanh.')}</p>}
         {guess && <div className="result">
-          <p>Dời <b>{guess.offset > 0 ? '+' : ''}{(guess.offset / 1000).toFixed(2)} giây</b>{guess.scale !== 1 && <> và co giãn <b>{(guess.scale * 100).toFixed(2)}%</b></>}</p>
-          <p className={guess.confidence < 0.4 ? 'warn' : 'muted'}>{guess.confidence > 0.7 ? 'Kết quả đáng tin.' : guess.confidence >= 0.4 ? 'Khá chắc, nên nghe thử vài chỗ.' : 'Không chắc: phim nhiều nhạc nền hoặc phụ đề không khớp video. Nên dùng cách hai mốc.'}</p>
-          <button onClick={() => { const g = guess; both((l) => linear(l, g.scale, g.offset)); toast('Đã căn. Nghe thử, chưa đúng thì bấm hoàn tác.'); }}>Áp dụng</button>
+          <p>{tx('Dời')}{' '}<b>{tx`${guess.offset > 0 ? '+' : ''}${(guess.offset / 1000).toFixed(2)} giây`}</b>{guess.scale !== 1 && <>{' '}{tx('và co giãn')}{' '}<b>{(guess.scale * 100).toFixed(2)}%</b></>}</p>
+          <p className={guess.confidence < 0.4 ? 'warn' : 'muted'}>{guess.confidence > 0.7 ? tx('Kết quả đáng tin.') : guess.confidence >= 0.4 ? tx('Khá chắc, nên nghe thử vài chỗ.') : tx('Không chắc: phim nhiều nhạc nền hoặc phụ đề không khớp video. Nên dùng cách hai mốc.')}</p>
+          <button onClick={() => { const g = guess; both((l) => linear(l, g.scale, g.offset)); toast(tx('Đã căn. Nghe thử, chưa đúng thì bấm hoàn tác.')); }}>{tx('Áp dụng')}</button>
         </div>}
       </Group>
-      <Group title="Dời thời gian">
-        <Seg<Scope> label="Phạm vi" value={scope} onChange={setScope} options={[['all', 'Tất cả'], ['after', 'Từ câu chọn về sau'], ['one', 'Câu chọn']]} />
+      <Group title={tx('Dời thời gian')}>
+        <Seg<Scope> label={tx('Phạm vi')} value={scope} onChange={setScope} options={[['all', tx('Tất cả')], ['after', tx('Từ câu chọn về sau')], ['one', tx('Câu chọn')]]} />
         <div className="editor-row">
-          {[-1000, -100, 100, 1000].map((m) => <button key={m} onClick={() => move(m)}>{m > 0 ? '+' : '−'}{Math.abs(m) / 1000} giây</button>)}
+          {[-1000, -100, 100, 1000].map((m) => <button key={m} onClick={() => move(m)}>{tx`${m > 0 ? '+' : '−'}${Math.abs(m) / 1000} giây`}</button>)}
         </div>
         <div className="editor-row">
-          <input className="short" aria-label="Số giây" value={amount} onChange={(e) => setAmount(e.target.value)} /> giây
-          <button onClick={() => move(-typed())}>Hiện sớm hơn</button><button onClick={() => move(typed())}>Hiện muộn hơn</button>
+          <input className="short" aria-label={tx('Số giây')} value={amount} onChange={(e) => setAmount(e.target.value)} />{' '}{tx('giây')}<button onClick={() => move(-typed())}>{tx('Hiện sớm hơn')}</button><button onClick={() => move(typed())}>{tx('Hiện muộn hơn')}</button>
         </div>
-        <button disabled={!cur} onClick={() => cur && move(Math.round(clock.t) - cur.start)}>Đưa câu đang chọn về vị trí phát</button>
+        <button disabled={!cur} onClick={() => cur && move(Math.round(clock.t) - cur.start)}>{tx('Đưa câu đang chọn về vị trí phát')}</button>
       </Group>
-      <Group fold="hai-moc" title="Kéo giãn theo hai mốc" hint="Dùng khi đầu phim khớp mà cuối phim lệch dần. Dừng video đúng lúc nhân vật bắt đầu nói, chọn câu tương ứng, rồi đánh dấu. Làm một lần ở đầu phim và một lần ở cuối phim.">
-        {marks.map((m) => <p key={m.id} className="mark"><span>{m.text}</span><small>{formatTime(m.was, '.')} thành {formatTime(m.now, '.')}</small></p>)}
-        <div className="editor-row"><button disabled={!sel} onClick={mark}>Đánh dấu mốc {marks.length === 1 ? 'thứ hai' : marks.length ? 'lại' : 'thứ nhất'}</button>
-          <button className="primary" disabled={marks.length < 2} onClick={applyMarks}>Kéo giãn</button></div>
+      <Group fold="hai-moc" title={tx('Kéo giãn theo hai mốc')} hint={tx('Dùng khi đầu phim khớp mà cuối phim lệch dần. Dừng video đúng lúc nhân vật bắt đầu nói, chọn câu tương ứng, rồi đánh dấu. Làm một lần ở đầu phim và một lần ở cuối phim.')}>
+        {marks.map((m) => <p key={m.id} className="mark"><span>{m.text}</span><small>{tx`${formatTime(m.was, '.')} thành ${formatTime(m.now, '.')}`}</small></p>)}
+        <div className="editor-row"><button disabled={!sel} onClick={mark}>{tx`Đánh dấu mốc ${marks.length === 1 ? tx('thứ hai') : marks.length ? tx('lại') : tx('thứ nhất')}`}</button>
+          <button className="primary" disabled={marks.length < 2} onClick={applyMarks}>{tx('Kéo giãn')}</button></div>
       </Group>
-      <Group fold="fps" title="Đổi tốc độ khung hình" hint="Khi phụ đề làm cho bản video có fps khác.">
-        <div className="editor-row">Từ
-          {[0, 1].map((k) => <span key={k}>{k === 1 && 'sang '}<select aria-label={k ? 'fps video' : 'fps phụ đề'} value={fps[k]} onChange={(e) => setFps(k ? [fps[0], +e.target.value] : [+e.target.value, fps[1]])}>{[23.976, 24, 25, 29.97, 30].map((f) => <option key={f}>{f}</option>)}</select></span>)}
-          <button onClick={() => both((l) => linear(l, fps[0] / fps[1], 0))}>Đổi</button></div>
+      <Group fold="fps" title={tx('Đổi tốc độ khung hình')} hint={tx('Khi phụ đề làm cho bản video có fps khác.')}>
+        <div className="editor-row">{tx('Từ')}{[0, 1].map((k) => <span key={k}>{k === 1 && <>{tx('sang')}{' '}</>}<select aria-label={k ? 'fps video' : tx('fps phụ đề')} value={fps[k]} onChange={(e) => setFps(k ? [fps[0], +e.target.value] : [+e.target.value, fps[1]])}>{[23.976, 24, 25, 29.97, 30].map((f) => <option key={f}>{f}</option>)}</select></span>)}
+          <button onClick={() => both((l) => linear(l, fps[0] / fps[1], 0))}>{tx('Đổi')}</button></div>
       </Group>
-      <Group fold="de" title="Câu đè lên nhau">
-        <button onClick={() => { const s = get(), a = fixOverlaps(s.src), b = fixOverlaps(s.dst); if (a.fixed + b.fixed) edit({ src: a.cues, dst: b.cues }); toast(a.fixed + b.fixed ? `Đã gỡ ${a.fixed + b.fixed} chỗ đè nhau.` : 'Không có câu nào đè nhau.'); }}>Gỡ các chỗ đè nhau</button>
+      <Group fold="de" title={tx('Câu đè lên nhau')}>
+        <button onClick={() => { const s = get(), a = fixOverlaps(s.src), b = fixOverlaps(s.dst); if (a.fixed + b.fixed) edit({ src: a.cues, dst: b.cues }); toast(a.fixed + b.fixed ? tx`Đã gỡ ${a.fixed + b.fixed} chỗ đè nhau.` : tx('Không có câu nào đè nhau.')); }}>{tx('Gỡ các chỗ đè nhau')}</button>
       </Group>
     </>
   );
@@ -249,19 +247,19 @@ function CastBox() {
   const [media, setMedia] = usePref('castMedia', '1');
   const stale = useMemo(() => (s ? staleCues(s, src, dst) : []), [s, src, dst]), known = src.filter((c) => c.who).length, fresh = s?.rels.filter((r) => r.auto).length ?? 0;
   return (
-    <Fold id="nhan-vat" title="Nhân vật và xưng hô" note={s ? s.name : 'Chưa dùng bảng'} open={!s} className="castbox">
-      <label className="field">Bảng của phim<select value={s?.id ?? ''} onChange={(e) => (e.target.value === '+' ? useThis(startSeries(get().videoPath).id) : useThis(e.target.value || null))}>
-        <option value="">Không dùng, để AI tự đoán</option>{all.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}<option value="+">Tạo bảng mới cho phim này</option></select></label>
-      {!s && <p className="hint">Dùng bảng thì xưng hô giữ nguyên suốt các tập, và AI biết từng câu do ai nói với ai.</p>}
+    <Fold id="nhan-vat" title={tx('Nhân vật và xưng hô')} note={s ? s.name : tx('Chưa dùng bảng')} open={!s} className="castbox">
+      <label className="field">{tx('Bảng của phim')}<select value={s?.id ?? ''} onChange={(e) => (e.target.value === '+' ? useThis(startSeries(get().videoPath).id) : useThis(e.target.value || null))}>
+        <option value="">{tx('Không dùng, để AI tự đoán')}</option>{all.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}<option value="+">{tx('Tạo bảng mới cho phim này')}</option></select></label>
+      {!s && <p className="hint">{tx('Dùng bảng thì xưng hô giữ nguyên suốt các tập, và AI biết từng câu do ai nói với ai.')}</p>}
       {s && <>
         {s.chars.length > 0 && <div className="faces">{s.chars.slice(0, 12).map((c) => <button key={c.id} title={c.name} onClick={() => openCast(c.id)}><Face c={c} /></button>)}{s.chars.length > 12 && <span className="muted">+{s.chars.length - 12}</span>}</div>}
-        <Check label="Cho AI xem hình và nghe tiếng để biết ai đang nói" value={media === '1'} onChange={(v) => setMedia(v ? '1' : '0')} />
-        <p className="hint">{media === '1' ? 'App gửi bản video thu nhỏ kèm tiếng, ảnh và mẫu giọng nhân vật tới Gemini bằng key của bạn. Tốn thêm hạn mức, nhận diện đúng hơn nhiều.' : 'Chỉ gửi lời thoại. AI đoán người nói theo nội dung nên hay nhầm hơn.'}{media === '1' && !video ? ' Chưa mở video nên lần này chỉ gửi lời thoại.' : ''}</p>
-        <div className="editor-row"><button onClick={() => openCast()}>Mở bảng</button>
-          <button disabled={!src.length || !!busy} onClick={() => recogniseOnly(known === src.length)}>{known && known === src.length ? 'Nhận diện lại' : 'Nhận diện nhân vật'}</button></div>
-        {fresh > 0 && <p className="warn">Có xưng hô do AI thêm, bạn chưa xem lại. <button className="link" onClick={() => openCast()}>Xem</button></p>}
-        {stale.length > 0 && <button disabled={!!busy} onClick={() => translateCues(stale)}>Dịch lại {stale.length} câu dùng xưng hô cũ</button>}
-        <JobCard job="cast" start="Đang chuẩn bị" />
+        <Check label={tx('Cho AI xem hình và nghe tiếng để biết ai đang nói')} value={media === '1'} onChange={(v) => setMedia(v ? '1' : '0')} />
+        <p className="hint">{media === '1' ? tx('App gửi bản video thu nhỏ kèm tiếng, ảnh và mẫu giọng nhân vật tới Gemini bằng key của bạn. Tốn thêm hạn mức, nhận diện đúng hơn nhiều.') : tx('Chỉ gửi lời thoại. AI đoán người nói theo nội dung nên hay nhầm hơn.')}{media === '1' && !video ? tx(' Chưa mở video nên lần này chỉ gửi lời thoại.') : ''}</p>
+        <div className="editor-row"><button onClick={() => openCast()}>{tx('Mở bảng')}</button>
+          <button disabled={!src.length || !!busy} onClick={() => recogniseOnly(known === src.length)}>{known && known === src.length ? tx('Nhận diện lại') : tx('Nhận diện nhân vật')}</button></div>
+        {fresh > 0 && <p className="warn">{tx('Có xưng hô do AI thêm, bạn chưa xem lại.')}{' '}<button className="link" onClick={() => openCast()}>{tx('Xem')}</button></p>}
+        {stale.length > 0 && <button disabled={!!busy} onClick={() => translateCues(stale)}>{tx`Dịch lại ${stale.length} câu dùng xưng hô cũ`}</button>}
+        <JobCard job="cast" start={tx('Đang chuẩn bị')} />
       </>}
     </Fold>
   );
@@ -289,57 +287,57 @@ export function TranslatePanel() {
   const again = () => {
     if (!dst.length || missing.length === src.length) return run(src);
     const own = new Set(dst.filter((d) => d.mine).flatMap((d) => d.srcIds)), n = own.size;
-    set({ ask: { title: 'Dịch lại toàn bộ?', body: `Bản dịch hiện tại sẽ bị thay. Có thể hoàn tác.${n ? ` Bạn đã tự sửa ${n} câu.` : ''}`, options: n
-      ? [{ label: 'Thay cả câu đã sửa', run: () => run(src) }, { label: 'Dịch lại, giữ câu đã sửa', primary: true, run: () => run(src.filter((c) => !own.has(c.id))) }] : [{ label: 'Dịch lại', primary: true, run: () => run(src) }] } });
+    set({ ask: { title: tx('Dịch lại toàn bộ?'), body: tx`Bản dịch hiện tại sẽ bị thay. Có thể hoàn tác.${n ? tx` Bạn đã tự sửa ${n} câu.` : ''}`, options: n
+      ? [{ label: tx('Thay cả câu đã sửa'), run: () => run(src) }, { label: tx('Dịch lại, giữ câu đã sửa'), primary: true, run: () => run(src.filter((c) => !own.has(c.id))) }] : [{ label: tx('Dịch lại'), primary: true, run: () => run(src) }] } });
   };
   return (
     <>
       <AsrGroup />
-      <Group title="Dịch">
-        <Seg label="Dịch bằng" value={engine} onChange={setEngine} options={[['google', 'Google Dịch'], ['gemini', 'Gemini AI']]} />
+      <Group title={tx('Dịch')}>
+        <Seg label={tx('Dịch bằng')} value={engine} onChange={setEngine} options={[['google', tx('Google Dịch')], ['gemini', 'Gemini AI']]} />
         <div className="two">
-          <label className="field">Từ<select value={from} onChange={(e) => setFrom(e.target.value)}><option value="auto">Tự nhận biết</option>{LANGS.map((l) => <option key={l[0]} value={l[0]}>{l[1]}</option>)}</select></label>
-          <label className="field">Sang<select value={to} onChange={(e) => setTo(e.target.value)}>{LANGS.map((l) => <option key={l[0]} value={l[0]}>{l[1]}</option>)}</select></label>
+          <label className="field">{tx('Từ')}<select value={from} onChange={(e) => setFrom(e.target.value)}><option value="auto">{tx('Tự nhận biết')}</option>{LANGS.map((l) => <option key={l[0]} value={l[0]}>{tr(l[1])}</option>)}</select></label>
+          <label className="field">{tx('Sang')}<select value={to} onChange={(e) => setTo(e.target.value)}>{LANGS.map((l) => <option key={l[0]} value={l[0]}>{tr(l[1])}</option>)}</select></label>
         </div>
-        {engine === 'google' ? <p className="hint">Miễn phí, không cần key. Dịch từng câu nên xưng hô có thể chưa đều.</p> : <>
-          {!hasKey && <><div className="editor-row"><input type="password" aria-label="API key Gemini" placeholder="Dán API key" value={key} onChange={(e) => setKey(e.target.value)} /><button disabled={!key.trim()} onClick={() => guard(async () => { await call('setKey', key.trim()); setKey(''); setHasKey(true); })}>Lưu key</button></div>
-            <p className="hint">Lấy key miễn phí tại aistudio.google.com. Key được mã hóa và chỉ lưu trên máy này.</p></>}
-          <Seg label="Văn phong" value={tone} onChange={setTone} options={[['close', 'Sát nghĩa'], ['natural', 'Tự nhiên'], ['fun', 'Hài, lầy']]} />
+        {engine === 'google' ? <p className="hint">{tx('Miễn phí, không cần key. Dịch từng câu nên xưng hô có thể chưa đều.')}</p> : <>
+          {!hasKey && <><div className="editor-row"><input type="password" aria-label={tx('API key Gemini')} placeholder={tx('Dán API key')} value={key} onChange={(e) => setKey(e.target.value)} /><button disabled={!key.trim()} onClick={() => guard(async () => { await call('setKey', key.trim()); setKey(''); setHasKey(true); })}>{tx('Lưu key')}</button></div>
+            <p className="hint">{tx('Lấy key miễn phí tại aistudio.google.com. Key được mã hóa và chỉ lưu trên máy này.')}</p></>}
+          <Seg label={tx('Văn phong')} value={tone} onChange={setTone} options={[['close', tx('Sát nghĩa')], ['natural', tx('Tự nhiên')], ['fun', tx('Hài, lầy')]]} />
         </>}
         <div className="editor-row">
-          <button className="primary big" disabled={!src.length || !!busy} onClick={() => again()}>Dịch {src.length || ''} câu</button>
-          {missing.length > 0 && missing.length < src.length && <button disabled={!!busy} onClick={() => run(missing)}>Dịch câu còn thiếu ({missing.length})</button>}
-          {owe && <button disabled={!!busy} title={`Chỉ gửi những câu mới là bản nháp, tốn khoảng ${owe.turns} lượt`} onClick={polishRest}>Trau chuốt {owe.n} câu còn nợ</button>}
+          <button className="primary big" disabled={!src.length || !!busy} onClick={() => again()}>{tx`Dịch ${src.length || ''} câu`}</button>
+          {missing.length > 0 && missing.length < src.length && <button disabled={!!busy} onClick={() => run(missing)}>{tx`Dịch câu còn thiếu (${missing.length})`}</button>}
+          {owe && <button disabled={!!busy} title={tx`Chỉ gửi những câu mới là bản nháp, tốn khoảng ${owe.turns} lượt`} onClick={polishRest}>{tx`Trau chuốt ${owe.n} câu còn nợ`}</button>}
         </div>
-        {!src.length && <p className="hint">Cần có phụ đề gốc trước: mở file, hoặc tạo từ âm thanh ở trên.</p>}
-        {turns && !busy && <p className="hint">Cả tập tốn khoảng {turns.tr + turns.who} lượt gọi Gemini{turns.who > 0 && ` (${turns.who} lượt nhận diện người nói, ${turns.tr} lượt dịch)`}.</p>}
-        <JobCard job="translate" start="Đang gửi câu đầu tiên đi dịch" />
+        {!src.length && <p className="hint">{tx('Cần có phụ đề gốc trước: mở file, hoặc tạo từ âm thanh ở trên.')}</p>}
+        {turns && !busy && <p className="hint">{tx`Cả tập tốn khoảng ${turns.tr + turns.who} lượt gọi Gemini${turns.who > 0 && tx` (${turns.who} lượt nhận diện người nói, ${turns.tr} lượt dịch)`}.`}</p>}
+        <JobCard job="translate" start={tx('Đang gửi câu đầu tiên đi dịch')} />
         {engine === 'gemini' && <CastBox />}
-        {engine === 'gemini' && <Fold id="dich-them" title="Tùy chọn thêm" note={`${model}, ${polish === '1' ? 'kỹ nhất' : 'tiết kiệm lượt'}`}>
-          <Seg label="Cách dịch" value={polish} onChange={setPolish} options={[['1', 'Kỹ nhất'], ['0', 'Tiết kiệm lượt']]} />
-          <p className="hint">{polish === '1' ? 'Dịch xong gửi bản nháp đi biên tập thêm một lượt, như có người thứ hai đọc lại.' : 'AI vừa nháp vừa tự sửa trong một lượt. Tốn một nửa số lượt, câu có thể kém mượt hơn.'}</p>
-          {to === 'vi' && <label className="field">Giọng<select value={accent} onChange={(e) => setAccent(e.target.value)}><option value="">Trung tính</option><option value="bac">Miền Bắc</option><option value="nam">Miền Nam</option></select></label>}
-          <label className="field">Dặn thêm cho AI<textarea rows={3} placeholder="Ví dụ: phim cổ trang; giữ nguyên tên món ăn" value={note} onChange={(e) => setNote(e.target.value)} /></label>
+        {engine === 'gemini' && <Fold id="dich-them" title={tx('Tùy chọn thêm')} note={`${model}, ${polish === '1' ? tx('kỹ nhất') : tx('tiết kiệm lượt')}`}>
+          <Seg label={tx('Cách dịch')} value={polish} onChange={setPolish} options={[['1', tx('Kỹ nhất')], ['0', tx('Tiết kiệm lượt')]]} />
+          <p className="hint">{polish === '1' ? tx('Dịch xong gửi bản nháp đi biên tập thêm một lượt, như có người thứ hai đọc lại.') : tx('AI vừa nháp vừa tự sửa trong một lượt. Tốn một nửa số lượt, câu có thể kém mượt hơn.')}</p>
+          {to === 'vi' && <label className="field">{tx('Giọng vùng miền')}<select value={accent} onChange={(e) => setAccent(e.target.value)}><option value="">{tx('Trung tính')}</option><option value="bac">{tx('Miền Bắc')}</option><option value="nam">{tx('Miền Nam')}</option></select></label>}
+          <label className="field">{tx('Dặn thêm cho AI')}<textarea rows={3} placeholder={tx('Ví dụ: phim cổ trang; giữ nguyên tên món ăn')} value={note} onChange={(e) => setNote(e.target.value)} /></label>
           <label className="field">Model<input value={model} onChange={(e) => setModel(e.target.value.trim())} /></label>
-          <label className="field">Khi model này bận hoặc hết lượt<select value={onBusy} onChange={(e) => setOnBusy(e.target.value)}><option value="smart">Chờ một chút rồi mới đổi model (nên dùng)</option><option value="switch">Đổi ngay sang model khác cho nhanh</option><option value="wait">Chỉ dùng đúng model này</option></select></label>
-          <Check label="Hết lượt trong ngày thì chờ rồi tự dịch tiếp" value={resume === '1'} onChange={(v) => setResume(v ? '1' : '0')} />
-          {hasKey && <p className="editor-row"><span className="muted">Đã lưu API key (mã hóa trên máy).</span><button className="link" onClick={() => guard(async () => { await call('setKey', ''); setHasKey(false); })}>Xóa key</button></p>}
+          <label className="field">{tx('Khi model này bận hoặc hết lượt')}<select value={onBusy} onChange={(e) => setOnBusy(e.target.value)}><option value="smart">{tx('Chờ một chút rồi mới đổi model (nên dùng)')}</option><option value="switch">{tx('Đổi ngay sang model khác cho nhanh')}</option><option value="wait">{tx('Chỉ dùng đúng model này')}</option></select></label>
+          <Check label={tx('Hết lượt trong ngày thì chờ rồi tự dịch tiếp')} value={resume === '1'} onChange={(v) => setResume(v ? '1' : '0')} />
+          {hasKey && <p className="editor-row"><span className="muted">{tx('Đã lưu API key (mã hóa trên máy).')}</span><button className="link" onClick={() => guard(async () => { await call('setKey', ''); setHasKey(false); })}>{tx('Xóa key')}</button></p>}
         </Fold>}
       </Group>
-      <Group fold="ngoai" title="Dùng bản dịch có sẵn" hint="Nhận SRT đã dịch, kể cả khi lệch giờ hoặc khác số câu, và file chữ mỗi dòng một câu. Giờ được lấy theo câu gốc.">
-        <button onClick={() => openTranslation()}>Mở bản dịch</button>
+      <Group fold="ngoai" title={tx('Dùng bản dịch có sẵn')} hint={tx('Nhận SRT đã dịch, kể cả khi lệch giờ hoặc khác số câu, và file chữ mỗi dòng một câu. Giờ được lấy theo câu gốc.')}>
+        <button onClick={() => openTranslation()}>{tx('Mở bản dịch')}</button>
       </Group>
-      <Group fold="ngat" title="Ngắt câu thông minh" hint="Ghép các mảnh của cùng một câu rồi ngắt lại ở chỗ nghỉ tự nhiên, bám theo giờ câu gốc. Câu bạn đã tự ngắt hoặc chỉnh giờ tay được giữ nguyên.">
-        <Seg label="Số dòng tối đa" value={String(fit.maxLines)} onChange={(v) => refit({ maxLines: +v })} options={[['1', 'Một dòng'], ['2', 'Tối đa hai dòng']]} />
-        <Slider label="Mỗi dòng tối đa" value={fit.maxLine} min={20} max={60} show={(v) => `${v} ký tự`} onChange={(maxLine) => refit({ maxLine })} />
-        <Slider label="Tốc độ đọc tối đa" value={fit.maxCps} min={10} max={30} show={(v) => `${v} ký tự/giây`} onChange={(maxCps) => refit({ maxCps })} />
-        <Slider label="Kéo dài thêm tối đa" value={fit.maxExtend} min={0} max={4000} step={100} show={(v) => `${v / 1000} giây`} onChange={(maxExtend) => refit({ maxExtend })} />
-        <button disabled={!src.length || !dst.length} onClick={() => { const s = get(), r = fitToSource(s.src, s.dst, s.fit); edit({ dst: r }); toast(`Đã ngắt lại. Bản dịch hiện thành ${r.length} lần.`); }}>Ngắt lại toàn bộ</button>
+      <Group fold="ngat" title={tx('Ngắt câu thông minh')} hint={tx('Ghép các mảnh của cùng một câu rồi ngắt lại ở chỗ nghỉ tự nhiên, bám theo giờ câu gốc. Câu bạn đã tự ngắt hoặc chỉnh giờ tay được giữ nguyên.')}>
+        <Seg label={tx('Số dòng tối đa')} value={String(fit.maxLines)} onChange={(v) => refit({ maxLines: +v })} options={[['1', tx('Một dòng')], ['2', tx('Tối đa hai dòng')]]} />
+        <Slider label={tx('Mỗi dòng tối đa')} value={fit.maxLine} min={20} max={60} show={(v) => tx`${v} ký tự`} onChange={(maxLine) => refit({ maxLine })} />
+        <Slider label={tx('Tốc độ đọc tối đa')} value={fit.maxCps} min={10} max={30} show={(v) => tx`${v} ký tự/giây`} onChange={(maxCps) => refit({ maxCps })} />
+        <Slider label={tx('Kéo dài thêm tối đa')} value={fit.maxExtend} min={0} max={4000} step={100} show={(v) => tx`${v / 1000} giây`} onChange={(maxExtend) => refit({ maxExtend })} />
+        <button disabled={!src.length || !dst.length} onClick={() => { const s = get(), r = fitToSource(s.src, s.dst, s.fit); edit({ dst: r }); toast(tx`Đã ngắt lại. Bản dịch hiện thành ${r.length} lần.`); }}>{tx('Ngắt lại toàn bộ')}</button>
       </Group>
-      <Group fold="luu" open title="Lưu phụ đề ra file SRT">
+      <Group fold="luu" open title={tx('Lưu phụ đề ra file SRT')}>
         <div className="editor-row">
-          <button disabled={!dst.length} onClick={() => saveSrt(toSrt(get().dst, get().fit), 'dich')}>Bản dịch</button>
-          <button disabled={!src.length} onClick={() => saveSrt(toSrt(get().src, get().fit), 'goc')}>Bản gốc</button>
+          <button disabled={!dst.length} onClick={() => saveSrt(toSrt(get().dst, get().fit), 'dich')}>{tx('Bản dịch')}</button>
+          <button disabled={!src.length} onClick={() => saveSrt(toSrt(get().src, get().fit), 'goc')}>{tx('Bản gốc')}</button>
         </div>
       </Group>
     </>
@@ -347,17 +345,17 @@ export function TranslatePanel() {
 }
 export const saveSrt = (text: string, tag: string) => guard(async () => {
   const v = get().videoPath, f = await call<string | null>('pickSave', 'srt', (v ? v.replace(/\.[^.\\/]+$/, '') : 'phu-de') + `.${tag}.srt`);
-  if (f) { await call('writeText', f, '\uFEFF' + text); toast('Đã lưu phụ đề.', 'info', { label: 'Mở thư mục', run: () => call('reveal', f) }); }
+  if (f) { await call('writeText', f, '\uFEFF' + text); toast(tx('Đã lưu phụ đề.'), 'info', { label: tx('Mở thư mục'), run: () => call('reveal', f) }); }
 });
 
 /* ---------------- Kiểu chữ ---------------- */
 const BUILTIN = ['Be Vietnam Pro', 'Roboto Condensed', 'Oswald', 'Baloo 2', 'Lora', 'Anton', 'Bangers', 'JetBrains Mono'];
 const PRESETS: [string, Partial<TextStyle>][] = [
-  ['Trắng viền đen', { color: '#FFFFFF', outlineColor: '#000000', outlineWidth: 5, shadowSize: 4, bgMode: 'none' }],
-  ['Vàng viền đen', { color: '#FFE14D', outlineColor: '#000000', outlineWidth: 5, shadowSize: 3, bgMode: 'none' }],
-  ['Nền đen mờ', { color: '#FFFFFF', outlineWidth: 0, shadowSize: 0, bgMode: 'line', bgColor: '#000000', bgOpacity: 0.65 }],
-  ['Khung vàng chữ đen', { color: '#141414', outlineWidth: 0, shadowSize: 0, bgMode: 'box', bgColor: '#FFD93B', bgOpacity: 1 }],
-  ['Chỉ bóng đổ', { color: '#FFFFFF', outlineWidth: 0, shadowSize: 8, bgMode: 'none' }],
+  [tx('Trắng viền đen'), { color: '#FFFFFF', outlineColor: '#000000', outlineWidth: 5, shadowSize: 4, bgMode: 'none' }],
+  [tx('Vàng viền đen'), { color: '#FFE14D', outlineColor: '#000000', outlineWidth: 5, shadowSize: 3, bgMode: 'none' }],
+  [tx('Nền đen mờ'), { color: '#FFFFFF', outlineWidth: 0, shadowSize: 0, bgMode: 'line', bgColor: '#000000', bgOpacity: 0.65 }],
+  [tx('Khung vàng chữ đen'), { color: '#141414', outlineWidth: 0, shadowSize: 0, bgMode: 'box', bgColor: '#FFD93B', bgOpacity: 1 }],
+  [tx('Chỉ bóng đổ'), { color: '#FFFFFF', outlineWidth: 0, shadowSize: 8, bgMode: 'none' }],
 ];
 export function StylePanel() {
   const style = useApp((s) => s.style);
@@ -369,64 +367,64 @@ export function StylePanel() {
   const loadFonts = () => { if (!fonts.length && window.queryLocalFonts) window.queryLocalFonts().then((f) => setFonts([...new Set(f.map((x) => x.family))].filter((x) => !BUILTIN.includes(x)).sort()), () => {}); };
   return (
     <>
-      <Group title="Hiện trên video">
-        <Seg label="Hiện" value={style.show} onChange={(show) => setStyle({ show }, '')} options={[['dst', 'Bản dịch'], ['src', 'Bản gốc'], ['both', 'Song ngữ']]} />
+      <Group title={tx('Hiện trên video')}>
+        <Seg label={tx('Hiện')} value={style.show} onChange={(show) => setStyle({ show }, '')} options={[['dst', tx('Bản dịch')], ['src', tx('Bản gốc')], ['both', tx('Song ngữ')]]} />
         {style.show === 'both' && <>
-          <Seg label="Vị trí câu gốc" value={style.srcPosition} onChange={(srcPosition) => setStyle({ srcPosition }, '')} options={[['above', 'Gốc ở trên'], ['below', 'Gốc ở dưới']]} />
-          <Slider label="Cách nhau" value={style.gap} min={0} max={60} onChange={(gap) => setStyle({ gap })} />
-          <Seg label="Đang chỉnh kiểu cho" value={who} onChange={setWho} options={[['dst', 'Chỉnh câu dịch'], ['src', 'Chỉnh câu gốc']]} />
+          <Seg label={tx('Vị trí câu gốc')} value={style.srcPosition} onChange={(srcPosition) => setStyle({ srcPosition }, '')} options={[['above', tx('Gốc ở trên')], ['below', tx('Gốc ở dưới')]]} />
+          <Slider label={tx('Cách nhau')} value={style.gap} min={0} max={60} onChange={(gap) => setStyle({ gap })} />
+          <Seg label={tx('Đang chỉnh kiểu cho')} value={who} onChange={setWho} options={[['dst', tx('Chỉnh câu dịch')], ['src', tx('Chỉnh câu gốc')]]} />
         </>}
       </Group>
-      <Group title="Mẫu có sẵn"><div className="presets">{PRESETS.map(([n, p]) => (
-        <button key={n} onClick={() => put(p)}><span style={{ color: p.color, background: p.bgMode === 'none' ? 'transparent' : p.bgColor, WebkitTextStroke: p.outlineWidth ? '3px #000' : undefined, paintOrder: 'stroke fill', textShadow: p.shadowSize! > 5 ? '1px 2px 4px #000' : undefined }}>Chữ mẫu</span><small>{n}</small></button>))}</div></Group>
-      <Group title="Chữ">
-        <label className="field">Phông<select value={t.fontFamily} onPointerDown={loadFonts} onFocus={loadFonts} onChange={(e) => put({ fontFamily: e.target.value })}>
-          <optgroup label="Có sẵn, đủ dấu tiếng Việt">{BUILTIN.map((f) => <option key={f}>{f}</option>)}</optgroup>
-          {fonts.length > 0 && <optgroup label="Phông trong máy">{fonts.map((f) => <option key={f}>{f}</option>)}</optgroup>}
+      <Group title={tx('Mẫu có sẵn')}><div className="presets">{PRESETS.map(([n, p]) => (
+        <button key={n} onClick={() => put(p)}><span style={{ color: p.color, background: p.bgMode === 'none' ? 'transparent' : p.bgColor, WebkitTextStroke: p.outlineWidth ? '3px #000' : undefined, paintOrder: 'stroke fill', textShadow: p.shadowSize! > 5 ? '1px 2px 4px #000' : undefined }}>{tx('Chữ mẫu')}</span><small>{n}</small></button>))}</div></Group>
+      <Group title={tx('Chữ')}>
+        <label className="field">{tx('Phông')}<select value={t.fontFamily} onPointerDown={loadFonts} onFocus={loadFonts} onChange={(e) => put({ fontFamily: e.target.value })}>
+          <optgroup label={tx('Có sẵn, đủ dấu tiếng Việt')}>{BUILTIN.map((f) => <option key={f}>{f}</option>)}</optgroup>
+          {fonts.length > 0 && <optgroup label={tx('Phông trong máy')}>{fonts.map((f) => <option key={f}>{f}</option>)}</optgroup>}
           {!BUILTIN.includes(t.fontFamily) && !fonts.includes(t.fontFamily) && <option>{t.fontFamily}</option>}
         </select></label>
-        <Slider label="Cỡ chữ" value={t.fontSize} min={18} max={140} onChange={(fontSize) => put({ fontSize })} />
-        <p className="hint">Câu nào rộng quá khung sẽ tự thu nhỏ để vừa số dòng đã chọn trong thẻ Dịch.</p>
-        <div className="editor-row"><Check label="Đậm" value={t.bold} onChange={(bold) => put({ bold })} /><Check label="Nghiêng" value={t.italic} onChange={(italic) => put({ italic })} /><Check label="In hoa" value={t.uppercase} onChange={(uppercase) => put({ uppercase })} /></div>
+        <Slider label={tx('Cỡ chữ')} value={t.fontSize} min={18} max={140} onChange={(fontSize) => put({ fontSize })} />
+        <p className="hint">{tx('Câu nào rộng quá khung sẽ tự thu nhỏ để vừa số dòng đã chọn trong thẻ Dịch.')}</p>
+        <div className="editor-row"><Check label={tx('Đậm')} value={t.bold} onChange={(bold) => put({ bold })} /><Check label={tx('Nghiêng')} value={t.italic} onChange={(italic) => put({ italic })} /><Check label={tx('In hoa')} value={t.uppercase} onChange={(uppercase) => put({ uppercase })} /></div>
       </Group>
-      <Group fold="khoang-cach" title="Khoảng cách và canh lề">
-        <Slider label="Cách chữ" value={t.letterSpacing} min={-3} max={20} step={0.5} onChange={(letterSpacing) => put({ letterSpacing })} />
-        <Slider label="Cách dòng" value={t.lineHeight} min={0.9} max={2} step={0.05} onChange={(lineHeight) => put({ lineHeight })} />
-        <Seg label="Canh lề" value={t.align} onChange={(align) => put({ align })} options={[['left', 'Trái'], ['center', 'Giữa'], ['right', 'Phải']]} />
+      <Group fold="khoang-cach" title={tx('Khoảng cách và canh lề')}>
+        <Slider label={tx('Cách chữ')} value={t.letterSpacing} min={-3} max={20} step={0.5} onChange={(letterSpacing) => put({ letterSpacing })} />
+        <Slider label={tx('Cách dòng')} value={t.lineHeight} min={0.9} max={2} step={0.05} onChange={(lineHeight) => put({ lineHeight })} />
+        <Seg label={tx('Canh lề')} value={t.align} onChange={(align) => put({ align })} options={[['left', tx('Trái')], ['center', tx('Giữa')], ['right', tx('Phải')]]} />
       </Group>
-      <Group fold="mau" title="Màu, viền, bóng">
-        <div className="editor-row"><Color label="Chữ" value={t.color} onChange={(color) => put({ color })} /><Color label="Viền" value={t.outlineColor} onChange={(outlineColor) => put({ outlineColor })} /><Color label="Bóng" value={t.shadowColor} onChange={(shadowColor) => put({ shadowColor })} /></div>
-        <Slider label="Độ dày viền" value={t.outlineWidth} min={0} max={16} step={0.5} onChange={(outlineWidth) => put({ outlineWidth })} />
-        <Slider label="Bóng đổ" value={t.shadowSize} min={0} max={20} onChange={(shadowSize) => put({ shadowSize })} />
+      <Group fold="mau" title={tx('Màu, viền, bóng')}>
+        <div className="editor-row"><Color label={tx('Chữ')} value={t.color} onChange={(color) => put({ color })} /><Color label={tx('Viền')} value={t.outlineColor} onChange={(outlineColor) => put({ outlineColor })} /><Color label={tx('Bóng')} value={t.shadowColor} onChange={(shadowColor) => put({ shadowColor })} /></div>
+        <Slider label={tx('Độ dày viền')} value={t.outlineWidth} min={0} max={16} step={0.5} onChange={(outlineWidth) => put({ outlineWidth })} />
+        <Slider label={tx('Bóng đổ')} value={t.shadowSize} min={0} max={20} onChange={(shadowSize) => put({ shadowSize })} />
       </Group>
-      <Group fold="nen" title="Nền">
-        <Seg label="Kiểu nền" value={t.bgMode} onChange={(bgMode) => put({ bgMode })} options={[['none', 'Không'], ['line', 'Theo dòng'], ['box', 'Cả khối']]} />
+      <Group fold="nen" title={tx('Nền')}>
+        <Seg label={tx('Kiểu nền')} value={t.bgMode} onChange={(bgMode) => put({ bgMode })} options={[['none', tx('Không')], ['line', tx('Theo dòng')], ['box', tx('Cả khối')]]} />
         {t.bgMode !== 'none' && <>
-          <Color label="Màu nền" value={t.bgColor} onChange={(bgColor) => put({ bgColor })} />
-          <Slider label="Độ đậm" value={t.bgOpacity} min={0} max={1} step={0.05} show={(v) => `${Math.round(v * 100)}%`} onChange={(bgOpacity) => put({ bgOpacity })} />
-          <Slider label="Đệm ngang" value={t.bgPadX} min={0} max={60} onChange={(bgPadX) => put({ bgPadX })} />
-          <Slider label="Đệm dọc" value={t.bgPadY} min={0} max={40} onChange={(bgPadY) => put({ bgPadY })} />
-          <Slider label="Bo góc" value={t.bgRadius} min={0} max={40} onChange={(bgRadius) => put({ bgRadius })} />
+          <Color label={tx('Màu nền')} value={t.bgColor} onChange={(bgColor) => put({ bgColor })} />
+          <Slider label={tx('Độ đậm')} value={t.bgOpacity} min={0} max={1} step={0.05} show={(v) => `${Math.round(v * 100)}%`} onChange={(bgOpacity) => put({ bgOpacity })} />
+          <Slider label={tx('Đệm ngang')} value={t.bgPadX} min={0} max={60} onChange={(bgPadX) => put({ bgPadX })} />
+          <Slider label={tx('Đệm dọc')} value={t.bgPadY} min={0} max={40} onChange={(bgPadY) => put({ bgPadY })} />
+          <Slider label={tx('Bo góc')} value={t.bgRadius} min={0} max={40} onChange={(bgRadius) => put({ bgRadius })} />
         </>}
       </Group>
-      <Group fold="vi-tri" title="Vị trí" hint="Có thể kéo thẳng phụ đề trên khung video.">
-        <div className="editor-row"><button onClick={() => setStyle({ x: 0.5, y: 0.94 }, '')}>Dưới</button><button onClick={() => setStyle({ x: 0.5, y: 0.56 }, '')}>Giữa</button><button onClick={() => setStyle({ x: 0.5, y: 0.17 }, '')}>Trên</button></div>
-        <Slider label="Ngang" value={style.x} min={0} max={1} step={0.005} show={(v) => `${Math.round(v * 100)}%`} onChange={(x) => setStyle({ x }, 'x')} />
-        <Slider label="Dọc" value={style.y} min={0.08} max={1} step={0.005} show={(v) => `${Math.round(v * 100)}%`} onChange={(y) => setStyle({ y }, 'y')} />
-        <Slider label="Bề ngang tối đa" value={style.maxWidth} min={0.3} max={1} step={0.01} show={(v) => `${Math.round(v * 100)}%`} onChange={(maxWidth) => setStyle({ maxWidth }, 'mw')} />
+      <Group fold="vi-tri" title={tx('Vị trí')} hint={tx('Có thể kéo thẳng phụ đề trên khung video.')}>
+        <div className="editor-row"><button onClick={() => setStyle({ x: 0.5, y: 0.94 }, '')}>{tx('Dưới')}</button><button onClick={() => setStyle({ x: 0.5, y: 0.56 }, '')}>{tx('Giữa')}</button><button onClick={() => setStyle({ x: 0.5, y: 0.17 }, '')}>{tx('Trên')}</button></div>
+        <Slider label={tx('Ngang')} value={style.x} min={0} max={1} step={0.005} show={(v) => `${Math.round(v * 100)}%`} onChange={(x) => setStyle({ x }, 'x')} />
+        <Slider label={tx('Dọc')} value={style.y} min={0.08} max={1} step={0.005} show={(v) => `${Math.round(v * 100)}%`} onChange={(y) => setStyle({ y }, 'y')} />
+        <Slider label={tx('Bề ngang tối đa')} value={style.maxWidth} min={0.3} max={1} step={0.01} show={(v) => `${Math.round(v * 100)}%`} onChange={(maxWidth) => setStyle({ maxWidth }, 'mw')} />
       </Group>
-      <div className="editor-row pad"><button onClick={() => put(defaultText)}>Về kiểu mặc định</button></div>
+      <div className="editor-row pad"><button onClick={() => put(defaultText)}>{tx('Về kiểu mặc định')}</button></div>
     </>
   );
 }
 
 /* ---------------- Thuyết minh ---------------- */
 const VOICES: [string, string][] = [
-  ['vi-VN-HoaiMyNeural', 'Hoài My, nữ (Việt)'], ['vi-VN-NamMinhNeural', 'Nam Minh, nam (Việt)'],
-  ['en-US-AvaMultilingualNeural', 'Ava, nữ, đọc nhiều thứ tiếng'], ['en-US-EmmaMultilingualNeural', 'Emma, nữ, đọc nhiều thứ tiếng'],
-  ['en-US-AndrewMultilingualNeural', 'Andrew, nam, đọc nhiều thứ tiếng'], ['en-US-BrianMultilingualNeural', 'Brian, nam, đọc nhiều thứ tiếng'],
-  ['zh-CN-XiaoxiaoNeural', 'Xiaoxiao, nữ (Trung)'], ['zh-CN-YunxiNeural', 'Yunxi, nam (Trung)'], ['ja-JP-NanamiNeural', 'Nanami, nữ (Nhật)'], ['ja-JP-KeitaNeural', 'Keita, nam (Nhật)'],
-  ['ko-KR-SunHiNeural', 'SunHi, nữ (Hàn)'], ['ko-KR-InJoonNeural', 'InJoon, nam (Hàn)'], ['google:vi', 'Google tiếng Việt (dự phòng)'], ['google:en', 'Google tiếng Anh (dự phòng)'],
+  ['vi-VN-HoaiMyNeural', tx('Hoài My, nữ (Việt)')], ['vi-VN-NamMinhNeural', tx('Nam Minh, nam (Việt)')],
+  ['en-US-AvaMultilingualNeural', tx('Ava, nữ, đọc nhiều thứ tiếng')], ['en-US-EmmaMultilingualNeural', tx('Emma, nữ, đọc nhiều thứ tiếng')],
+  ['en-US-AndrewMultilingualNeural', tx('Andrew, nam, đọc nhiều thứ tiếng')], ['en-US-BrianMultilingualNeural', tx('Brian, nam, đọc nhiều thứ tiếng')],
+  ['zh-CN-XiaoxiaoNeural', tx('Xiaoxiao, nữ (Trung)')], ['zh-CN-YunxiNeural', 'Yunxi, nam (Trung)'], ['ja-JP-NanamiNeural', tx('Nanami, nữ (Nhật)')], ['ja-JP-KeitaNeural', tx('Keita, nam (Nhật)')],
+  ['ko-KR-SunHiNeural', tx('SunHi, nữ (Hàn)')], ['ko-KR-InJoonNeural', tx('InJoon, nam (Hàn)')], ['google:vi', tx('Google tiếng Việt (dự phòng)')], ['google:en', tx('Google tiếng Anh (dự phòng)')],
 ];
 let extra: [string, string][] = [];
 function VoiceSelect({ value, onChange, allowDefault }: { value: string; onChange: (v: string) => void; allowDefault?: boolean }) {
@@ -434,9 +432,9 @@ function VoiceSelect({ value, onChange, allowDefault }: { value: string; onChang
   const load = () => { if (!extra.length) call<{ id: string; locale: string; gender: string }[]>('voices').then((v) => { extra = v.filter((x) => !VOICES.some((k) => k[0] === x.id)).map((x) => [x.id, `${x.id.replace(/Neural$/, '').replace(/^\w+-\w+-/, '')}, ${x.gender === 'Male' ? 'nam' : 'nữ'} (${x.locale})`]); tick((n) => n + 1); }, () => {}); };
   return (
     <select value={value} onFocus={load} onChange={(e) => onChange(e.target.value)}>
-      {allowDefault && <option value="">Giọng chung</option>}
+      {allowDefault && <option value="">{tx('Giọng chung')}</option>}
       {VOICES.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
-      {extra.length > 0 && <optgroup label="Tất cả giọng khác">{extra.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</optgroup>}
+      {extra.length > 0 && <optgroup label={tx('Tất cả giọng khác')}>{extra.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</optgroup>}
       {value && !VOICES.concat(extra).some((v) => v[0] === value) && <option value={value}>{value}</option>}
     </select>
   );
@@ -457,38 +455,38 @@ export function DubPanel() {
       if (!force && Date.now() - at < 300) return;
       at = Date.now();
       useApp.setState((s) => ({ clips: { ...s.clips, ...got } }));
-      if (get().busy.tts) setBusy('tts', { label: `Đang tạo giọng đọc, xong ${n}/${total.size} câu`, p: n / total.size });
+      if (get().busy.tts) setBusy('tts', { label: tx`Đang tạo giọng đọc, xong ${n}/${total.size} câu`, p: n / total.size });
     };
     const offs = [on('clip', (c: DubClip) => { got[c.key] = c; n++; paint(n === total.size); }), on('clipFail', () => { fails++; })];
-    const ok = await task('tts', 'Đang kết nối dịch vụ giọng đọc', async () => { await call('tts', [...total].map(([key, u]) => ({ key, text: u.text, voice: u.voice, rate: dub.rate, pitch: dub.pitch }))); return true; });
+    const ok = await task('tts', tx('Đang kết nối dịch vụ giọng đọc'), async () => { await call('tts', [...total].map(([key, u]) => ({ key, text: u.text, voice: u.voice, rate: dub.rate, pitch: dub.pitch }))); return true; });
     paint(true); offs.forEach((f) => f());
-    if (ok) { const text = fails ? `Đã đọc ${n}/${total.size} câu, còn ${fails} câu lỗi. Bấm tạo lại để thử tiếp.` : `Đã đọc xong ${n} câu. Bấm phát để nghe.`; finish('tts', !fails, text); toast(text); }
+    if (ok) { const text = fails ? tx`Đã đọc ${n}/${total.size} câu, còn ${fails} câu lỗi. Bấm tạo lại để thử tiếp.` : tx`Đã đọc xong ${n} câu. Bấm phát để nghe.`; finish('tts', !fails, text); toast(text); }
     if (!dub.enabled && Object.keys(got).length) setDub({ enabled: true }, '');
   };
   return (
     <>
-      <Group title="Giọng đọc">
-        <Check label="Bật thuyết minh khi phát và khi xuất" value={dub.enabled} onChange={(enabled) => setDub({ enabled }, '')} />
-        <Seg label="Đọc theo" value={dub.track} onChange={(track) => setDub({ track }, '')} options={[['dst', 'Đọc bản dịch'], ['src', 'Đọc bản gốc']]} />
-        <label className="field">Giọng<VoiceSelect value={dub.voice} onChange={(voice) => setDub({ voice }, '')} /></label>
-        <Slider label="Tốc độ" value={dub.rate} min={-40} max={60} step={5} show={(v) => `${v > 0 ? '+' : ''}${v}%`} onChange={(rate) => setDub({ rate })} />
-        <Slider label="Cao độ" value={dub.pitch} min={-40} max={40} step={5} show={(v) => `${v > 0 ? '+' : ''}${v} Hz`} onChange={(pitch) => setDub({ pitch })} />
-        <Check label="Đọc liền mạch các câu bị ngắt từ một câu gốc" value={dub.joinSplit} onChange={(joinSplit) => setDub({ joinSplit }, '')} />
+      <Group title={tx('Giọng đọc')}>
+        <Check label={tx('Bật thuyết minh khi phát và khi xuất')} value={dub.enabled} onChange={(enabled) => setDub({ enabled }, '')} />
+        <Seg label={tx('Đọc theo')} value={dub.track} onChange={(track) => setDub({ track }, '')} options={[['dst', tx('Đọc bản dịch')], ['src', tx('Đọc bản gốc')]]} />
+        <label className="field">{tx('Giọng')}<VoiceSelect value={dub.voice} onChange={(voice) => setDub({ voice }, '')} /></label>
+        <Slider label={tx('Tốc độ')} value={dub.rate} min={-40} max={60} step={5} show={(v) => `${v > 0 ? '+' : ''}${v}%`} onChange={(rate) => setDub({ rate })} />
+        <Slider label={tx('Cao độ')} value={dub.pitch} min={-40} max={40} step={5} show={(v) => `${v > 0 ? '+' : ''}${v} Hz`} onChange={(pitch) => setDub({ pitch })} />
+        <Check label={tx('Đọc liền mạch các câu bị ngắt từ một câu gốc')} value={dub.joinSplit} onChange={(joinSplit) => setDub({ joinSplit }, '')} />
         <div className="editor-row">
-          <button className="primary" disabled={!need.length || !!busy} onClick={() => make()}>{need.length ? `Tạo giọng đọc ${need.length} câu` : units.length ? 'Đã có đủ giọng đọc' : 'Chưa có câu để đọc'}</button>
+          <button className="primary" disabled={!need.length || !!busy} onClick={() => make()}>{need.length ? tx`Tạo giọng đọc ${need.length} câu` : units.length ? tx('Đã có đủ giọng đọc') : tx('Chưa có câu để đọc')}</button>
         </div>
-        <JobCard job="tts" start="Đang kết nối dịch vụ giọng đọc" />
-        <p className="hint">Cần mạng: chữ được gửi tới dịch vụ đọc của Microsoft hoặc Google. Sửa câu nào chỉ phải đọc lại câu đó.</p>
+        <JobCard job="tts" start={tx('Đang kết nối dịch vụ giọng đọc')} />
+        <p className="hint">{tx('Cần mạng: chữ được gửi tới dịch vụ đọc của Microsoft hoặc Google. Sửa câu nào chỉ phải đọc lại câu đó.')}</p>
       </Group>
-      <Group fold="am-luong" title="Âm lượng">
-        <Slider label="Giọng đọc" value={dub.volume} min={0} max={2} step={0.05} show={(v) => `${Math.round(v * 100)}%`} onChange={(volume) => setDub({ volume })} />
-        <Slider label="Tiếng gốc khi đang đọc" value={dub.duckVolume} min={0} max={1} step={0.05} show={(v) => `${Math.round(v * 100)}%`} onChange={(duckVolume) => setDub({ duckVolume })} />
-        <Slider label="Tiếng gốc lúc khác" value={dub.originalVolume} min={0} max={1} step={0.05} show={(v) => `${Math.round(v * 100)}%`} onChange={(originalVolume) => setDub({ originalVolume })} />
-        {dub.volume > 1 && <p className="hint">Khi nghe thử, giọng đọc chỉ to tối đa 100%. Video xuất ra sẽ đúng mức đã chọn.</p>}
+      <Group fold="am-luong" title={tx('Âm lượng')}>
+        <Slider label={tx('Giọng đọc')} value={dub.volume} min={0} max={2} step={0.05} show={(v) => `${Math.round(v * 100)}%`} onChange={(volume) => setDub({ volume })} />
+        <Slider label={tx('Tiếng gốc khi đang đọc')} value={dub.duckVolume} min={0} max={1} step={0.05} show={(v) => `${Math.round(v * 100)}%`} onChange={(duckVolume) => setDub({ duckVolume })} />
+        <Slider label={tx('Tiếng gốc lúc khác')} value={dub.originalVolume} min={0} max={1} step={0.05} show={(v) => `${Math.round(v * 100)}%`} onChange={(originalVolume) => setDub({ originalVolume })} />
+        {dub.volume > 1 && <p className="hint">{tx('Khi nghe thử, giọng đọc chỉ to tối đa 100%. Video xuất ra sẽ đúng mức đã chọn.')}</p>}
       </Group>
-      <Group fold="kip-gio" title="Đọc cho kịp giờ" hint="Câu đọc dài hơn phụ đề sẽ được đọc nhanh lên, nhiều nhất tới mức này. Vẫn chưa kịp thì câu sau lùi lại.">
-        <Slider label="Nhanh tối đa" value={dub.maxSpeed} min={1} max={2.5} step={0.05} show={(v) => `${v.toFixed(2)}x`} onChange={(maxSpeed) => setDub({ maxSpeed })} />
-        {slots.length > 0 && <p className={late.length ? 'warn' : 'muted'}>{late.length ? `${late.length} câu bị đọc trễ hơn 0,4 giây.` : 'Mọi câu đều đọc kịp giờ.'}{fast.length > 0 && ` ${fast.length} câu chạm mức nhanh tối đa.`}</p>}
+      <Group fold="kip-gio" title={tx('Đọc cho kịp giờ')} hint={tx('Câu đọc dài hơn phụ đề sẽ được đọc nhanh lên, nhiều nhất tới mức này. Vẫn chưa kịp thì câu sau lùi lại.')}>
+        <Slider label={tx('Nhanh tối đa')} value={dub.maxSpeed} min={1} max={2.5} step={0.05} show={(v) => `${v.toFixed(2)}x`} onChange={(maxSpeed) => setDub({ maxSpeed })} />
+        {slots.length > 0 && <p className={late.length ? 'warn' : 'muted'}>{late.length ? tx`${late.length} câu bị đọc trễ hơn 0,4 giây.` : tx('Mọi câu đều đọc kịp giờ.')}{fast.length > 0 && tx` ${fast.length} câu chạm mức nhanh tối đa.`}</p>}
         {late.slice(0, 6).map((s) => <button key={s.unit.id} className="late" onClick={() => { set({ sel: { track: dub.track, id: s.unit.id }, tab: 'cue' }); clock.seek(s.unit.start); }}>{formatTime(s.unit.start, '.').slice(3, 8)} {s.unit.text}</button>)}
       </Group>
     </>

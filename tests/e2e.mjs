@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 const D = path.resolve(process.argv[2]);
 const user = fs.mkdtempSync(path.join(os.tmpdir(), 'phude-e2e-'));
-const app = await _electron.launch({ args: ['.', '--no-sandbox', `--user-data-dir=${user}`], env: { ...process.env } });
+const app = await _electron.launch({ args: ['.', '--no-sandbox', '--lang=vi', `--user-data-dir=${user}`], env: { ...process.env } });
 const errors = [];
 const page = await app.firstWindow();
 page.on('pageerror', (e) => errors.push('pageerror ' + e.message)); page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));

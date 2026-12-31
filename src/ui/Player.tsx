@@ -1,3 +1,4 @@
+import { tx } from '../core/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { clock, endGesture, get, makeProxy, openVideo, set, setStyle, useApp } from './store';
 import { blocksAt, Box, drawBlocks, fontOf } from '../core/draw';
@@ -29,7 +30,7 @@ function SeekBar({ duration }: { duration: number }) {
     if (held.current) clock.seek(t);
   };
   return (
-    <div className="seek" ref={bar} role="slider" tabIndex={duration ? 0 : -1} aria-label="Tua video" aria-valuemin={0} aria-valuemax={Math.round(duration / 1000)} aria-disabled={!duration}
+    <div className="seek" ref={bar} role="slider" tabIndex={duration ? 0 : -1} aria-label={tx('Tua video')} aria-valuemin={0} aria-valuemax={Math.round(duration / 1000)} aria-disabled={!duration}
       onPointerDown={(e) => { if (!duration || e.button) return; held.current = true; e.currentTarget.setPointerCapture(e.pointerId); show(e); }}
       onPointerMove={(e) => duration && show(e)} onPointerUp={() => { held.current = false; }} onPointerCancel={() => { held.current = false; }} onPointerLeave={() => { if (!held.current) setTip(null); }}>
       <i ref={fill} />
@@ -190,8 +191,8 @@ export function Player() {
         {!video && (
           <div className="empty">
             <Dino size={112} />
-            <p>Thả video và file phụ đề vào đây cho Dino, hoặc</p>
-            <button className="primary" onClick={() => openVideo()}>Mở video</button>
+            <p>{tx('Thả video và file phụ đề vào đây cho Dino, hoặc')}</p>
+            <button className="primary" onClick={() => openVideo()}>{tx('Mở video')}</button>
           </div>
         )}
         <div className="frame" style={{ width: size.w, height: size.h, display: video ? 'block' : 'none' }}>
@@ -213,18 +214,18 @@ export function Player() {
         <div className="transport">
           <span className="when"><span className="time" ref={label} /><span className="muted time">{video ? formatTime(video.duration, '.') : ''}</span></span>
           <span className="keys">
-            <button className="icon" title="Lùi 5 giây (Shift + mũi tên trái)" aria-label="Lùi 5 giây" disabled={!video} onClick={() => clock.seek(clock.t - 5000)}><Icon n="back5" /></button>
-            <button className="icon" title="Lùi 1 khung hình (phím ,)" aria-label="Lùi 1 khung hình" disabled={!video} onClick={() => clock.seek(clock.t - 1000 / (video?.fps || 25))}><Icon n="prev" /></button>
-            <button className="icon play" title="Phát / dừng (Space)" aria-label={playing ? 'Dừng' : 'Phát'} disabled={!video} onClick={() => clock.toggle()}><Icon n={playing ? 'pause' : 'play'} /></button>
-            <button className="icon" title="Tới 1 khung hình (phím .)" aria-label="Tới 1 khung hình" disabled={!video} onClick={() => clock.seek(clock.t + 1000 / (video?.fps || 25))}><Icon n="next" /></button>
-            <button className="icon" title="Tới 5 giây (Shift + mũi tên phải)" aria-label="Tới 5 giây" disabled={!video} onClick={() => clock.seek(clock.t + 5000)}><Icon n="fwd5" /></button>
+            <button className="icon" title={tx('Lùi 5 giây (Shift + mũi tên trái)')} aria-label={tx('Lùi 5 giây')} disabled={!video} onClick={() => clock.seek(clock.t - 5000)}><Icon n="back5" /></button>
+            <button className="icon" title={tx('Lùi 1 khung hình (phím ,)')} aria-label={tx('Lùi 1 khung hình')} disabled={!video} onClick={() => clock.seek(clock.t - 1000 / (video?.fps || 25))}><Icon n="prev" /></button>
+            <button className="icon play" title={tx('Phát / dừng (Space)')} aria-label={playing ? tx('Dừng') : tx('Phát')} disabled={!video} onClick={() => clock.toggle()}><Icon n={playing ? 'pause' : 'play'} /></button>
+            <button className="icon" title={tx('Tới 1 khung hình (phím .)')} aria-label={tx('Tới 1 khung hình')} disabled={!video} onClick={() => clock.seek(clock.t + 1000 / (video?.fps || 25))}><Icon n="next" /></button>
+            <button className="icon" title={tx('Tới 5 giây (Shift + mũi tên phải)')} aria-label={tx('Tới 5 giây')} disabled={!video} onClick={() => clock.seek(clock.t + 5000)}><Icon n="fwd5" /></button>
           </span>
           <span className="extras">
-            <select aria-label="Tốc độ phát" title="Tốc độ phát" value={speed} onChange={(e) => setSpeed(+e.target.value)}>{[0.5, 0.75, 1, 1.25, 1.5, 2].map((x) => <option key={x} value={x}>{x}x</option>)}</select>
-            <button className="icon" title={vol ? 'Tắt tiếng' : 'Bật tiếng'} aria-label={vol ? 'Tắt tiếng' : 'Bật tiếng'} onClick={() => { if (vol) { loud.current = vol; setVolume(0); } else setVolume(loud.current); }}><Icon n={vol ? 'sound' : 'mute'} /></button>
-            <input type="range" aria-label="Âm lượng" title="Âm lượng" min={0} max={1} step={0.05} value={vol} onChange={(e) => setVolume(+e.target.value)} />
-            {!full && <button className="icon" aria-pressed={wide} title={wide ? 'Hiện lại danh sách và bảng chỉnh (T)' : 'Phóng to khung video, tạm ẩn hai bên (T)'} aria-label={wide ? 'Thu khung video' : 'Phóng to khung video'} disabled={!video} onClick={() => set({ wide: !wide })}><Icon n="wide" /></button>}
-            <button className="icon" title={full ? 'Thoát toàn màn hình (Esc)' : 'Toàn màn hình (F, hoặc bấm đúp vào video)'} aria-label={full ? 'Thoát toàn màn hình' : 'Toàn màn hình'} disabled={!video} onClick={() => clock.fullscreen()}><Icon n={full ? 'small' : 'full'} /></button>
+            <select aria-label={tx('Tốc độ phát')} title={tx('Tốc độ phát')} value={speed} onChange={(e) => setSpeed(+e.target.value)}>{[0.5, 0.75, 1, 1.25, 1.5, 2].map((x) => <option key={x} value={x}>{x}x</option>)}</select>
+            <button className="icon" title={vol ? tx('Tắt tiếng') : tx('Bật tiếng')} aria-label={vol ? tx('Tắt tiếng') : tx('Bật tiếng')} onClick={() => { if (vol) { loud.current = vol; setVolume(0); } else setVolume(loud.current); }}><Icon n={vol ? 'sound' : 'mute'} /></button>
+            <input type="range" aria-label={tx('Âm lượng')} title={tx('Âm lượng')} min={0} max={1} step={0.05} value={vol} onChange={(e) => setVolume(+e.target.value)} />
+            {!full && <button className="icon" aria-pressed={wide} title={wide ? tx('Hiện lại danh sách và bảng chỉnh (T)') : tx('Phóng to khung video, tạm ẩn hai bên (T)')} aria-label={wide ? tx('Thu khung video') : tx('Phóng to khung video')} disabled={!video} onClick={() => set({ wide: !wide })}><Icon n="wide" /></button>}
+            <button className="icon" title={full ? tx('Thoát toàn màn hình (Esc)') : tx('Toàn màn hình (F, hoặc bấm đúp vào video)')} aria-label={full ? tx('Thoát toàn màn hình') : tx('Toàn màn hình')} disabled={!video} onClick={() => clock.fullscreen()}><Icon n={full ? 'small' : 'full'} /></button>
           </span>
         </div>
       </div>
