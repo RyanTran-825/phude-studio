@@ -1,3 +1,4 @@
+import { getLang, tx } from '../core/i18n';
 import { create } from 'zustand';
 import { absorb, castText, Char, charOf, findSeries, markSpeakers, newSeries, Scan, mergeSeries, mergeTaste, packSeries, sayOf, Series, signOf, tasteOf, titleOf, unheard, unitsOf, unpackSeries, voiceRanges, windowsOf } from '../core/cast';
 import { Cue, DstCue } from '../core/types';
@@ -23,16 +24,16 @@ export function putSeries(s: Series) {
 export async function flushSeries() { for (const [id, t] of [...timers]) { clearTimeout(t); timers.delete(id); const s = seriesById(id); if (s) await call('seriesSave', s); } }
 export const exportSeries = (s: Series) => guard(async () => {
   const f = await call<string | null>('pickSave', 'series', s.name.replace(/[\\/:*?"<>|]/g, ' ').trim() + '.bangnv');
-  if (f) { await call('writeText', f, packSeries(s)); toast('Đã xuất bảng nhân vật.', 'info', { label: 'Mở thư mục', run: () => call('reveal', f) }); }
+  if (f) { await call('writeText', f, packSeries(s)); toast(tx('Đã xuất bảng nhân vật.'), 'info', { label: tx('Mở thư mục'), run: () => call('reveal', f) }); }
 });
 export const importSeries = () => guard(async () => {
   const f = await call<string | null>('pick', 'series');
   if (!f) return;
   const got = unpackSeries(await call<string>('readText', f)), old = useCast.getState().all.find((s) => s.keys.some((k) => got.keys.includes(k)));
-  const add = (s: Series) => { putSeries(s); useThis(s.id); useCast.setState({ pick: null }); toast(`Đã nhập bảng "${s.name}", ${got.chars.length} nhân vật.`); };
+  const add = (s: Series) => { putSeries(s); useThis(s.id); useCast.setState({ pick: null }); toast(tx`Đã nhập bảng "${s.name}", ${got.chars.length} nhân vật.`); };
   if (!old) return add(got);
-  setApp({ ask: { title: `Đã có bảng "${old.name}"`, body: 'Gộp thì giữ mọi thứ bạn đã đặt, chỉ lấy thêm nhân vật và cặp còn thiếu.', options: [
-    { label: 'Để thành bảng riêng', run: () => add({ ...got, name: `${got.name} (nhập)`, keys: [] }) }, { label: 'Gộp vào bảng của tôi', primary: true, run: () => add(mergeSeries(seriesById(old.id) ?? old, got)) }] } });
+  setApp({ ask: { title: tx`Đã có bảng "${old.name}"`, body: tx('Gộp thì giữ mọi thứ bạn đã đặt, chỉ lấy thêm nhân vật và cặp còn thiếu.'), options: [
+    { label: tx('Để thành bảng riêng'), run: () => add({ ...got, name: tx`${got.name} (nhập)`, keys: [] }) }, { label: tx('Gộp vào bảng của tôi'), primary: true, run: () => add(mergeSeries(seriesById(old.id) ?? old, got)) }] } });
 });
 addEventListener('beforeunload', () => { for (const id of timers.keys()) { const s = seriesById(id); if (s) call('seriesSave', s); } });
 export async function removeSeries(id: string) {
@@ -41,7 +42,7 @@ export async function removeSeries(id: string) {
   if (get().series === id) setApp({ series: null, dirty: true });
   await call('seriesRemove', id);
 }
-export function startSeries(path: string | null): Series { const s = newSeries(path ? titleOf(path) || 'Phim mới' : 'Phim mới'); putSeries(s); return s; }
+export function startSeries(path: string | null): Series { const s = newSeries(path ? titleOf(path) || tx('Phim mới') : tx('Phim mới')); putSeries(s); return s; }
 export const useThis = (id: string | null) => setApp({ series: id, dirty: true });
 // Mở tập khác của phim đã có bảng: tự nối vào bảng đó
 useApp.subscribe((s, p) => {
@@ -52,7 +53,7 @@ useApp.subscribe((s, p) => {
 export async function shrink(url: string, box?: [number, number, number, number], max = 320): Promise<string> {
   const img = new Image();
   img.src = url;
-  await img.decode().catch(() => { throw new Error('Không đọc được ảnh này.'); });
+  await img.decode().catch(() => { throw new Error(tx('Không đọc được ảnh này.')); });
   const [x, y, w, h] = box ?? [0, 0, 1, 1], W = img.naturalWidth, H = img.naturalHeight, k = Math.min(1, max / Math.max(w * W, h * H));
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(w * W * k)); c.height = Math.max(1, Math.round(h * H * k));
@@ -70,13 +71,13 @@ export async function identify(o: Listen): Promise<{ src: Cue[]; added: number; 
   const todo = new Set(unheard(src).map((c) => c.id)), units = unitsOf(src), wins = windowsOf(units.filter((u) => u.ids.some((id) => todo.has(id))));
   for (const [k, w] of wins.entries()) {
     const s = seriesById(o.seriesId);
-    if (!s) throw new Error('Bảng nhân vật đã bị xóa.');
+    if (!s) throw new Error(tx('Bảng nhân vật đã bị xóa.'));
     const byId = new Map(src.map((c) => [c.id, c])), at = units.indexOf(w[0]);
     const before = units.slice(Math.max(0, at - 6), at).map((u) => { const y = sayOf(s, byId.get(u.ids[0])); return `${y ? `[${y.who}] ` : ''}${u.text}`; });
     const scan = await call<Scan>('scanCast', o.as, {
       video: o.video, from: w[0].start, to: Math.min(w[w.length - 1].end, o.duration || Infinity), lines: w.map((u, i) => ({ i, start: u.start, end: u.end, text: u.text })),
       chars: s.chars.filter((c) => c.img || c.voice).slice(0, 30).map((c) => ({ name: c.name, img: c.img, voice: c.voice })),
-      known: src.filter((c) => c.whoSet && c.start >= w[0].start && c.end <= w[w.length - 1].end && charOf(s, c.who)).slice(0, 40).map((c) => ({ start: c.start, end: c.end, text: c.text, who: sayOf(s, c)!.who })), table: castText(s), before, toName: o.toName, vi: o.vi, note: o.note, model: o.model, onBusy: o.onBusy, resume: o.resume,
+      known: src.filter((c) => c.whoSet && c.start >= w[0].start && c.end <= w[w.length - 1].end && charOf(s, c.who)).slice(0, 40).map((c) => ({ start: c.start, end: c.end, text: c.text, who: sayOf(s, c)!.who })), table: castText(s), before, en: getLang() === 'en', toName: o.toName, vi: o.vi, note: o.note, model: o.model, onBusy: o.onBusy, resume: o.resume,
     });
     // Người dùng có thể vừa sửa bảng trong lúc chờ: ghép vào bản mới nhất
     const r = absorb(seriesById(o.seriesId) ?? s, scan);
@@ -101,16 +102,16 @@ async function autoVoices(seriesId: string, w: ReturnType<typeof unitsOf>, src: 
 /** Lấy mẫu giọng từ tập đang mở. Có câu người dùng đã xác nhận thì chỉ dùng những câu đó. */
 export async function voiceFromEpisode(s: Series, id: string) {
   const { src, video } = get();
-  if (!video?.acodec) throw new Error('Mở video có tiếng trước.');
+  if (!video?.acodec) throw new Error(tx('Mở video có tiếng trước.'));
   const byId = new Map(src.map((c) => [c.id, c])), units = unitsOf(src), of = (set: boolean) => voiceRanges(units, (u) => { const q = byId.get(u.ids[0])!; return charOf(s, q.who)?.id === id && (!set || !!q.whoSet); });
   const sure = of(true), r = sure.length ? sure : of(false);
-  if (!r.length) throw new Error('Chưa đủ câu rõ của nhân vật này trong tập đang mở (cần khoảng 2 giây, không chồng lời người khác). Chọn đúng người nói cho vài câu rồi thử lại.');
+  if (!r.length) throw new Error(tx('Chưa đủ câu rõ của nhân vật này trong tập đang mở (cần khoảng 2 giây, không chồng lời người khác). Chọn đúng người nói cho vài câu rồi thử lại.'));
   patchChar(s.id, id, { voice: await call<string>('voice', video.path, r), voiceAuto: sure.length ? undefined : true });
 }
 /** Lấy đúng câu đang chọn làm mẫu giọng. */
 export async function voiceFromCue(s: Series, cue: Cue) {
   const { video } = get(), c = charOf(s, cue.who);
-  if (!video?.acodec || !c) throw new Error('Cần mở video có tiếng và chọn người nói trước.');
+  if (!video?.acodec || !c) throw new Error(tx('Cần mở video có tiếng và chọn người nói trước.'));
   patchChar(s.id, c.id, { voice: await call<string>('voice', video.path, [[cue.start, Math.min(cue.end, cue.start + 11000)]]), voiceAuto: undefined });
 }
 let player: HTMLAudioElement | null = null;

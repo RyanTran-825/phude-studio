@@ -1,3 +1,4 @@
+import { getLang, tx } from '../core/i18n';
 import { BatchDialog } from './BatchDialog';
 import { useBatch } from './batch';
 import { CastDialog, openCast } from './CastDialog';
@@ -6,6 +7,7 @@ import { useEffect, useRef } from 'react';
 import { clock, dismiss, edit, get, offerRecovery, openProject, openSource, openTranslation, openVideo, patchCue, projectName, redo, removeCue, saveProject, set, Tab, undo, useApp } from './store';
 import { splitDst } from '../core/fit';
 import { Icon, Menu } from './bits';
+import { call } from './native';
 import { DinoBrand } from './Dino';
 import { JobStrip } from './Jobs';
 import { Player } from './Player';
@@ -14,7 +16,7 @@ import { Timeline } from './Timeline';
 import { CuePanel, DubPanel, StylePanel, TimingPanel, TranslatePanel } from './Panels';
 import { ExportDialog } from './ExportDialog';
 
-const TABS: [Tab, string][] = [['cue', 'Câu'], ['timing', 'Căn giờ'], ['translate', 'Dịch'], ['style', 'Kiểu chữ'], ['dub', 'Thuyết minh']];
+const TABS: [Tab, string][] = [['cue', tx('Câu')], ['timing', tx('Căn giờ')], ['translate', tx('Dịch')], ['style', tx('Kiểu chữ')], ['dub', tx('Thuyết minh')]];
 
 function Ask() {
   const ask = useApp((s) => s.ask), ref = useRef<HTMLDialogElement>(null);
@@ -24,7 +26,7 @@ function Ask() {
   return (
     <dialog ref={ref} className="ask" onCancel={close}>
       <h2>{ask.title}</h2>{ask.body && <p>{ask.body}</p>}
-      <footer>{!ask.options.some((o) => /^Bỏ/.test(o.label)) && <button onClick={close}>Đóng</button>}
+      <footer>{!ask.options.some((o) => o.label === tx('Bỏ bản nháp')) && <button onClick={close}>{tx('Đóng')}</button>}
         {ask.options.map((o) => <button key={o.label} className={o.primary ? 'primary' : ''} onClick={() => { close(); o.run(); }}>{o.label}</button>)}</footer>
     </dialog>
   );
@@ -40,12 +42,12 @@ async function drop(files: File[]) {
   if (!subs.length) return;
   if (subs.length === 1) {
     if (!get().src.length) return openSource(subs[0]);
-    return set({ ask: { title: 'File phụ đề này là gì?', options: [{ label: 'Phụ đề gốc', run: () => openSource(subs[0]) }, { label: 'Bản dịch', primary: true, run: () => openTranslation(subs[0]) }] } });
+    return set({ ask: { title: tx('File phụ đề này là gì?'), options: [{ label: tx('Phụ đề gốc'), run: () => openSource(subs[0]) }, { label: tx('Bản dịch'), primary: true, run: () => openTranslation(subs[0]) }] } });
   }
-  set({ ask: { title: `${subs.length} file phụ đề này là gì?`, body: 'Các phần của cùng một video sẽ được nối lại theo số trong tên file và tự đặt đúng chỗ.', options: [
-    ...(subs.length === 2 && !get().src.length ? [{ label: 'Một gốc, một bản dịch', run: async () => { const [a, b] = subs; await openSource(a); await openTranslation(b); } }] : []),
-    ...(get().src.length ? [{ label: 'Các phần của bản dịch', run: () => openTranslation(subs) }] : []),
-    { label: 'Các phần của phụ đề gốc', primary: true, run: () => openSource(subs) }] } });
+  set({ ask: { title: tx`${subs.length} file phụ đề này là gì?`, body: tx('Các phần của cùng một video sẽ được nối lại theo số trong tên file và tự đặt đúng chỗ.'), options: [
+    ...(subs.length === 2 && !get().src.length ? [{ label: tx('Một gốc, một bản dịch'), run: async () => { const [a, b] = subs; await openSource(a); await openTranslation(b); } }] : []),
+    ...(get().src.length ? [{ label: tx('Các phần của bản dịch'), run: () => openTranslation(subs) }] : []),
+    { label: tx('Các phần của phụ đề gốc'), primary: true, run: () => openSource(subs) }] } });
 }
 
 function keys(e: KeyboardEvent) {
@@ -85,6 +87,7 @@ export function App() {
     const over = (e: DragEvent) => e.preventDefault();
     const dropped = (e: DragEvent) => { e.preventDefault(); if (e.dataTransfer?.files.length) drop([...e.dataTransfer.files]); };
     addEventListener('keydown', keys); addEventListener('dragover', over); addEventListener('drop', dropped);
+    document.documentElement.lang = getLang(); call('setLang', getLang());
     loadSeries().then(offerRecovery);
     return () => { removeEventListener('keydown', keys); removeEventListener('dragover', over); removeEventListener('drop', dropped); };
   }, []);
@@ -92,20 +95,20 @@ export function App() {
     <div className="app">
       <header className="top">
         <DinoBrand />
-        <Menu label="Mở" items={[
-          ['Video', 'MP4, MKV, AVI và hầu hết định dạng khác', () => openVideo()],
-          ['Phụ đề gốc', 'SRT, VTT, ASS. Chia nhiều phần thì chọn hết cùng lúc', () => openSource()],
-          ['Bản dịch', 'Phụ đề đã dịch sẵn, hoặc file chữ mỗi dòng một câu', () => openTranslation()],
+        <Menu label={tx('Mở')} items={[
+          ['Video', tx('MP4, MKV, AVI và hầu hết định dạng khác'), () => openVideo()],
+          [tx('Phụ đề gốc'), tx('SRT, VTT, ASS. Chia nhiều phần thì chọn hết cùng lúc'), () => openSource()],
+          [tx('Bản dịch'), tx('Phụ đề đã dịch sẵn, hoặc file chữ mỗi dòng một câu'), () => openTranslation()],
           null,
-          ['Dự án đã lưu', 'File .phude (Ctrl + O)', () => openProject()],
-          ['Cả thư mục', 'Nghe, dịch và lưu phụ đề lần lượt cho mọi video', () => useBatch.setState({ open: true })],
+          [tx('Dự án đã lưu'), tx('File .phude (Ctrl + O)'), () => openProject()],
+          [tx('Cả thư mục'), tx('Nghe, dịch và lưu phụ đề lần lượt cho mọi video'), () => useBatch.setState({ open: true })],
         ]} />
-        <button onClick={() => saveProject()} title="Ctrl + S">Lưu dự án</button>
-        <button title="Nhân vật và cách xưng hô, dùng chung cho mọi tập" onClick={() => openCast()}>Nhân vật</button>
-        <button className="icon" title="Hoàn tác (Ctrl + Z)" disabled={!canUndo} onClick={undo}><Icon n="undo" /></button>
-        <button className="icon" title="Làm lại (Ctrl + Y)" disabled={!canRedo} onClick={redo}><Icon n="redo" /></button>
-        <span className="name">{projectName()}{dirty ? ' (chưa lưu)' : ''}</span>
-        <button className="primary" disabled={!video} title="Ctrl + E" onClick={() => set({ exporting: true })}>Xuất video</button>
+        <button onClick={() => saveProject()} title="Ctrl + S">{tx('Lưu dự án')}</button>
+        <button title={tx('Nhân vật và cách xưng hô, dùng chung cho mọi tập')} onClick={() => openCast()}>{tx('Nhân vật')}</button>
+        <button className="icon" title={tx('Hoàn tác (Ctrl + Z)')} disabled={!canUndo} onClick={undo}><Icon n="undo" /></button>
+        <button className="icon" title={tx('Làm lại (Ctrl + Y)')} disabled={!canRedo} onClick={redo}><Icon n="redo" /></button>
+        <span className="name">{projectName()}{dirty ? tx(' (chưa lưu)') : ''}</span>
+        <button className="primary" disabled={!video} title="Ctrl + E" onClick={() => set({ exporting: true })}>{tx('Xuất video')}</button>
       </header>
       <JobStrip />
       <main className={wide ? 'wide' : ''}>
@@ -118,7 +121,7 @@ export function App() {
       </main>
       <Timeline />
       <div className="toasts" aria-live="polite">{toasts.map((t) => (
-        <div key={t.id} className={`toast ${t.kind}`}><span>{t.text}</span>{t.action && <button className="link" onClick={() => { dismiss(t.id); t.action!.run(); }}>{t.action.label}</button>}<button className="icon" aria-label="Đóng" onClick={() => dismiss(t.id)}><Icon n="x" /></button></div>))}</div>
+        <div key={t.id} className={`toast ${t.kind}`}><span>{t.text}</span>{t.action && <button className="link" onClick={() => { dismiss(t.id); t.action!.run(); }}>{t.action.label}</button>}<button className="icon" aria-label={tx('Đóng')} onClick={() => dismiss(t.id)}><Icon n="x" /></button></div>))}</div>
       {exporting && video && <ExportDialog />}
       {batch && <BatchDialog />}
       {cast && <CastDialog />}

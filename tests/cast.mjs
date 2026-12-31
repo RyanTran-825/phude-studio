@@ -5,7 +5,7 @@ import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } 
 const D = path.resolve(process.argv[2]), S = path.join(D, 'My Show', 'Season 1'), U = path.join(D, 'user-cast');
 for (const d of [path.dirname(S), U]) fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(S, { recursive: true });
 for (const n of [1, 2]) { fs.copyFileSync(path.join(D, 'phim.mp4'), path.join(S, `My Show S01E0${n}.mp4`)); fs.copyFileSync(path.join(D, 'goc_lech.srt'), path.join(S, `My Show S01E0${n}.srt`)); }
-const app = await _electron.launch({ args: ['.', '--no-sandbox', `--user-data-dir=${U}`] });
+const app = await _electron.launch({ args: ['.', '--no-sandbox', '--lang=vi', `--user-data-dir=${U}`] });
 const page = await app.firstWindow(), errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => m.type() === 'error' && errs.push(m.text())); await page.setViewportSize({ width: 1440, height: 860 });
 const menu = async (n) => { await page.getByRole('button', { name: 'Mở', exact: true }).click(); await page.locator('[role=menuitem]').filter({ has: page.getByText(n, { exact: true }) }).click(); };
 await app.evaluate(({ dialog, safeStorage }) => {

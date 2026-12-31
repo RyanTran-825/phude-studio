@@ -1,4 +1,5 @@
-import { Cue } from '../core/types';
+import { tr, tx } from '../core/i18n';
+import { Cue, DstCue } from '../core/types';
 import { fitToSource } from '../core/fit';
 import { planPolish, planTranslation, roughCues } from '../core/units';
 import { sayOf, tasteOf, unheard, unitsOf } from '../core/cast';
@@ -25,65 +26,66 @@ async function recognise(as: 'cast' | 'translate') {
 /** Chỉ nhận diện, chưa dịch. again: làm lại cả những câu AI đã đoán. */
 export async function recogniseOnly(again: boolean) {
   if (again) edit({ src: get().src.map((c) => (c.whoSet ? c : { ...c, who: undefined, to: undefined })) }, 'cast');
-  const r = await task('cast', 'Đang chuẩn bị', () => recognise('cast'));
+  const r = await task('cast', tx('Đang chuẩn bị'), () => recognise('cast'));
   endGesture();
   if (!r) return;
   const n = get().src.length, k = get().src.filter((c) => c.who && c.who !== '?').length;
-  const text = `Đã nhận ra người nói ở ${k}/${n} câu${r.added ? `, thêm ${r.added} nhân vật mới vào bảng` : ''}. Xem lại bảng trước khi dịch.`;
+  const text = tx`Đã nhận ra người nói ở ${k}/${n} câu${r.added ? tx`, thêm ${r.added} nhân vật mới vào bảng` : ''}. Xem lại bảng trước khi dịch.`;
   finish('cast', true, text); toast(text);
 }
 
 /** Thẻ Dịch đã hiện kết quả ngay dưới nút thì khỏi báo thêm một lần nữa đè lên video. */
 const say = (text: string) => { if (get().tab !== 'translate') toast(text); };
 
+/** Đặt câu dịch mới vào đúng chỗ, chỉ động tới những câu vừa có kết quả. Câu người dùng sửa trong lúc chờ thì giữ bản của họ. */
+function placer(before: DstCue[], gem = true) {
+  const sign = (d: DstCue) => `${d.text}|${d.locked ?? ''}|${d.manual ?? ''}`, known = new Map(before.map((d) => [d.id, sign(d)]));
+  return (made: DstCue[]) => {
+    const s = get(), touched = new Set(s.dst.filter((d) => (known.has(d.id) ? known.get(d.id) !== sign(d) : d.mine || d.locked || d.manual)).flatMap((d) => d.srcIds));
+    const alive = new Set(s.src.map((c) => c.id)), ready = made.filter((d) => d.srcIds.some((id) => alive.has(id)) && !d.srcIds.some((id) => touched.has(id)));
+    if (!ready.length) return;
+    const ids = new Set(ready.flatMap((d) => d.srcIds)), cues = fitToSource(s.src, ready, s.fit), gone = new Set(s.dst.filter((d) => d.srcIds.some((id) => ids.has(id))).map((d) => d.id));
+    cues.forEach((d) => known.set(d.id, sign(d)));
+    edit({ src: gem ? stamp(current(), s.src, ids) : s.src, dst: [...s.dst.filter((d) => !gone.has(d.id)), ...cues], style: { ...s.style, show: s.style.show === 'src' ? 'dst' : s.style.show } }, 'translate');
+    // Đang chọn một câu dịch vừa được thay thì chọn sang bản mới của nó
+    const sel = s.sel;
+    if (sel?.track === 'dst' && gone.has(sel.id)) { const src0 = s.dst.find((d) => d.id === sel.id)!.srcIds[0], to = cues.find((d) => d.srcIds.includes(src0)); if (to) set({ sel: { track: 'dst', id: to.id } }); }
+  };
+}
+
 /** Gửi riêng những câu còn là bản nháp đi trau chuốt. Lỗi thì bản nháp vẫn còn nguyên. auto: chạy nối sau lượt dịch, lỗi thì im lặng. */
 async function polishOnce(auto: boolean): Promise<'ok' | 'stop'> {
   const s0 = get(), { plan, drafts, keep, count } = planPolish(s0.src, s0.dst);
   if (!count) return 'ok';
-  const text0 = new Map(s0.dst.map((d) => [d.id, d.text]));
-  const off = on('translated', (at: number, t: string[]) => {
-    plan.take(at, t);
-    const s = get(), touched = new Set(s.dst.filter((d) => text0.has(d.id) && text0.get(d.id) !== d.text).flatMap((d) => d.srcIds));
-    // Người dùng sửa câu nào trong lúc chờ thì giữ bản của họ
-    const ready = plan.ready.filter((d) => !d.srcIds.some((id) => touched.has(id))), ids = new Set(ready.flatMap((d) => d.srcIds)), made = fitToSource(s.src, ready, s.fit);
-    plan.ready.length = 0;
-    if (!ids.size) return;
-    edit({ src: stamp(current(), s.src, ids), dst: [...s.dst.filter((d) => !d.srcIds.some((id) => ids.has(id))), ...made] }, 'translate');
-    made.forEach((d) => text0.set(d.id, d.text));
-  });
+  const put = placer(s0.dst), off = on('translated', (at: number, t: string[]) => put(plan.take(at, t)));
   const run = async () => { await call('translate', { ...prefs(), engine: 'gemini', polish: true, lines: plan.lines, drafts, keep, quick: auto, taste: tasteOf(s0.src, s0.dst), brief: s0.brief, ...castArgs(current(), plan, s0.src) }); return true; };
   try {
-    if (!auto) return (await task('translate', `Đang trau chuốt ${count} câu`, run)) ? 'ok' : 'stop';
-    setBusy('translate', { label: `Đang trau chuốt bù ${count} câu`, p: null });
-    try { await run(); } catch (e) { if (e instanceof Cancel) { finish('translate', false, 'Đã dừng. Bản dịch đã đủ, còn vài câu chưa trau chuốt.'); return 'stop'; } } finally { setBusy('translate', null); }
+    if (!auto) return (await task('translate', tx`Đang trau chuốt ${count} câu`, run)) ? 'ok' : 'stop';
+    setBusy('translate', { label: tx`Đang trau chuốt bù ${count} câu`, p: null });
+    try { await run(); } catch (e) { if (e instanceof Cancel) { finish('translate', false, tx('Đã dừng. Bản dịch đã đủ, còn vài câu chưa trau chuốt.')); return 'stop'; } } finally { setBusy('translate', null); }
     return 'ok';
   } finally { off(); endGesture(); }
 }
 export async function polishRest() {
   const before = roughCues(get().src, get().dst).length;
   if ((await polishOnce(false)) === 'stop') return;
-  const left = roughCues(get().src, get().dst).length, text = left ? `Đã trau chuốt ${before - left}/${before} câu. Bấm lại để làm nốt ${left} câu.` : `Đã trau chuốt xong ${before} câu.`;
+  const left = roughCues(get().src, get().dst).length, text = left ? tx`Đã trau chuốt ${before - left}/${before} câu. Bấm lại để làm nốt ${left} câu.` : tx`Đã trau chuốt xong ${before} câu.`;
   finish('translate', !left, text); say(text);
 }
 
 export async function translateCues(targets: Cue[]) {
-  const p = prefs(), gem = p.engine === 'gemini', plan = planTranslation(get().src, targets), { total } = plan, old = get().dst;
-  const flush = () => {
-    const s = get();
-    const base = old.filter((d) => !d.srcIds.some((x) => plan.covered.has(x)));
-    edit({ src: gem ? stamp(current(), s.src, plan.covered) : s.src, dst: [...base, ...fitToSource(s.src, plan.ready, s.fit)], style: { ...s.style, show: s.style.show === 'src' ? 'dst' : s.style.show } }, 'translate');
-  };
+  const p = prefs(), gem = p.engine === 'gemini', plan = planTranslation(get().src, targets), { total } = plan, put = placer(get().dst, gem);
   const off = on('translated', (at: number, t: string[], rough?: boolean[]) => {
-    plan.take(at, t, rough); flush();
-    const n = plan.covered.size + plan.empty;
-    if (get().busy.translate) setBusy('translate', { label: `Đang dịch, xong ${n}/${total} câu`, p: n / total });
+    put(plan.take(at, t, rough));
+    const n = plan.covered.size + plan.empty, soft = plan.ready.filter((d) => d.rough).reduce((k, d) => k + d.srcIds.length, 0);
+    if (get().busy.translate) setBusy('translate', { label: soft ? tx`Đã dịch ${n}/${total} câu, đang trau chuốt` : tx`Đang dịch, xong ${n}/${total} câu`, p: (n - soft / 2) / total });
   });
   let extra = '', added = 0;
-  const ok = await task('translate', 'Đang gửi câu đầu tiên đi dịch', async () => {
+  const ok = await task('translate', tx('Đang gửi câu đầu tiên đi dịch'), async () => {
     const ids = new Set(targets.map((c) => c.id));
     if (gem && current() && unheard(get().src).some((c) => ids.has(c.id))) {
       added = (await recognise('translate')).added;
-      endGesture(); setBusy('translate', { label: 'Đang dịch', p: 0 });
+      endGesture(); setBusy('translate', { label: tx('Đang dịch'), p: 0 });
     }
     if (gem) learn();
     extra = await call<string>('translate', { ...p, lines: plan.lines, ...(gem ? { taste: tasteOf(get().src, get().dst), brief: get().brief, ...castArgs(current(), plan, get().src) } : {}) });
@@ -95,8 +97,8 @@ export async function translateCues(targets: Cue[]) {
   let owe = gem ? roughCues(get().src, get().dst).length : 0;
   // Còn câu nợ trau chuốt thì tự làm bù một lần, chỉ đúng những câu đó
   if (owe) { if ((await polishOnce(true)) === 'stop') return; owe = roughCues(get().src, get().dst).length; }
-  const text = (empty ? `Đã dịch ${covered.size}/${total} câu. Còn ${empty} câu chưa có kết quả, bấm "Dịch câu còn thiếu" để thử lại.` : `Đã dịch đủ ${total} câu gốc, ngắt lại theo ý và căn theo giờ gốc.`)
-    + (added ? ` Có ${added} nhân vật mới trong bảng, nên xem lại xưng hô.` : '') + (extra ? ` ${extra}` : '') + (owe ? ` Còn ${owe} câu mới là bản nháp, bấm "Trau chuốt" để làm nốt.` : '');
+  const text = (empty ? tx`Đã dịch ${covered.size}/${total} câu. Còn ${empty} câu chưa có kết quả, bấm "Dịch câu còn thiếu" để thử lại.` : tx`Đã dịch đủ ${total} câu gốc, ngắt lại theo ý và căn theo giờ gốc.`)
+    + (added ? tx` Có ${added} nhân vật mới trong bảng, nên xem lại xưng hô.` : '') + (extra ? ` ${tr(extra)}` : '') + (owe ? tx` Còn ${owe} câu mới là bản nháp, bấm "Trau chuốt" để làm nốt.` : '');
   finish('translate', !empty && !owe, text); say(text);
 }
 

@@ -8,7 +8,7 @@ const exe = crypto.randomBytes(30e6), sha = crypto.createHash('sha512').update(e
 const srv = http.createServer((q, r) => { if (/^\/latest(-linux)?\.yml/.test(q.url)) return r.end(`version: ${newer ? '99.0.0' : '0.0.1'}\nfiles:\n  - url: a.exe\n    sha512: ${sha}\n    size: ${exe.length}\npath: a.exe\nsha512: ${sha}\nreleaseNotes: "<p>Có <b>gì đó</b> mới</p>"\nreleaseDate: '2026-12-30T00:00:00.000Z'\n`); if (q.url.startsWith('/a.exe') && !q.url.includes('blockmap')) { r.setHeader('Content-Length', exe.length); return r.end(bad ? Buffer.alloc(exe.length) : exe); } r.statusCode = 404; r.end(); }).listen(0);
 const url = `http://127.0.0.1:${srv.address().port}`; fs.writeFileSync('dev-app-update.yml', `provider: generic\nurl: ${url}\nupdaterCacheDirName: phude-test-updater\n`);
 const must = (ok, m) => { console.log(ok ? 'OK  ' : 'FAIL', m); if (!ok) process.exitCode = 1; };
-const app = await _electron.launch({ args: ['.', '--no-sandbox', `--user-data-dir=${U}`], env: { ...process.env, PHUDE_UPDATE_URL: url, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' } });
+const app = await _electron.launch({ args: ['.', '--no-sandbox', '--lang=vi', `--user-data-dir=${U}`], env: { ...process.env, PHUDE_UPDATE_URL: url, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' } });
 try {
   const page = await app.firstWindow(), errs = []; page.on('pageerror', (e) => errs.push(e.message)); await page.setViewportSize({ width: 1080, height: 680 });
   const shot = (n) => page.screenshot({ path: path.join(D, `up-${n}.png`) });

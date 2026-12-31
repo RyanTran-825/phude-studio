@@ -3,7 +3,7 @@ vi.mock('../electron/ff', () => ({ Cancelled: class Cancelled extends Error {} }
 import { translate } from '../electron/translate';
 import { forgetSpent, untilReset } from '../electron/gemini';
 import { chunkEnds } from '../src/core/chunk';
-import { planPolish, roughCues } from '../src/core/units';
+import { planPolish, planTranslation, roughCues } from '../src/core/units';
 
 const req = { engine: 'gemini' as const, from: 'en', to: 'vi', toName: 'Tiếng Việt', lines: Array.from({ length: 65 }, (_, i) => `Line ${i}.`), model: 'gemini-3.7-flash' };
 /** state(model, lần gọi) trả mã lỗi hoặc 200 */
@@ -146,6 +146,31 @@ describe('Gemini quá tải', () => {
   it('đang trau chuốt mà lỗi hẳn: vẫn giao bản nháp', async () => {
     server((it, t) => (t.includes('Bản nháp:\n') ? 429 : all(it))); const a = go(undefined, { lines: lines(200), polish: true }); await vi.runAllTimersAsync(); await a.p;
     expect(a.got.slice(0, 100).every(Boolean)).toBe(true);
+  });
+});
+describe('Hiện dần', () => {
+  beforeEach(() => forgetSpent());
+  /** Giả máy chủ gửi chữ từng mẩu; cut: đứt sau số mẩu này */
+  const sse = (text: string, cut = 0) => { const enc = new TextEncoder(), n = Math.ceil(text.length / 6); let k = 0; return new Response(new ReadableStream({ async pull(c) { await new Promise((r) => setTimeout(r, 130)); if (cut && k === cut) return c.error(new Error('đứt')); if (k * n >= text.length) return c.close(); c.enqueue(enc.encode(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: 'đang nghĩ', thought: true }, { text: text.slice(k * n, ++k * n) }] } }] })}\r\n\r\n`)); } }), { headers: { 'content-type': 'text/event-stream' } }); };
+  const run = async (cutPolish = 0) => {
+    globalThis.fetch = (async (u: any, init: any) => { expect(String(u)).toContain(':streamGenerateContent?alt=sse'); const t = JSON.parse(init.body).contents[0].parts[0].text, p = t.includes('Bản nháp:\n'), it = JSON.parse(t.split(p ? 'Bản nháp:\n' : 'Dữ liệu cần dịch:\n')[1]); return sse(JSON.stringify(it.map((x: any) => ({ i: x.i, t: `${p ? 'Mượt' : 'Nháp'} "${x.i}" đây` }))), p ? cutPolish : 0); }) as any;
+    const log: [number, string, boolean][] = [], now: [string, boolean][] = [], c = new AbortController();
+    const p = translate({ ...req, polish: true, lines: Array.from({ length: 12 }, (_, i) => `Line ${i}`) }, 'k', c.signal, (at, t, r) => t.forEach((x, k) => { log.push([at + k, x, !!r?.[k]]); now[at + k] = [x, !!r?.[k]]; }), (s) => { if (cutPolish && /thử lại|bận/.test(s)) c.abort(); });
+    return { p, log, now };
+  };
+  it('câu nháp hiện ra trước khi cả nhóm xong, rồi được thay bằng bản trau chuốt', async () => {
+    const { p, log, now } = await run(); await p;
+    const first = log.findIndex((x) => x[1].startsWith('Mượt')); expect(first).toBe(12); expect(new Set(log.slice(0, 12).map((x) => x[0])).size).toBe(12); expect(log.slice(0, 12).every((x) => x[2])).toBe(true);
+    expect(now).toEqual(Array.from({ length: 12 }, (_, i) => [`Mượt "${i}" đây`, false]));
+  });
+  it('mạng đứt lúc đang trau chuốt: phần đã nhận vẫn giữ, phần còn lại ghi nợ', async () => {
+    const { p, now } = await run(5); await expect(p).rejects.toThrow();
+    const ok = now.filter((x) => !x[1]).length; expect(ok).toBeGreaterThan(0); expect(ok).toBeLessThan(12); expect(now.every((x) => (x[1] ? x[0].startsWith('Nháp') : x[0].startsWith('Mượt')))).toBe(true);
+  });
+  it('nhận lại cùng một dòng: thay chứ không cộng thêm', () => {
+    const src = [0, 1, 2].map((i) => ({ id: `s${i}`, start: i * 3000, end: i * 3000 + 2000, text: i === 1 ? '- Hi.\n- Bye.' : `Line ${i} here.` })), plan = planTranslation(src, src);
+    expect(plan.take(0, ['A', 'B'], [true, true])).toHaveLength(1); expect(plan.take(2, ['C'], [true])[0].text).toBe('B\nC'); expect(plan.take(1, ['B2', 'C2'])[0]).toMatchObject({ text: 'B2\nC2' });
+    expect(plan.ready).toHaveLength(2); expect(plan.take(1, ['B2', 'C2'])).toHaveLength(0); plan.take(3, ['']); expect(plan.empty).toBe(1); plan.take(3, ['D']); expect(plan.empty).toBe(0);
   });
 });
 describe('Trau chuốt bù', () => {

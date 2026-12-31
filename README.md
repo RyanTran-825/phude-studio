@@ -79,6 +79,12 @@ Mỗi lượt gửi tối đa 120 câu, cắt ở chỗ lặng dài để không
 
 Câu nào chưa qua được lượt trau chuốt (Gemini bận, hoặc trả thiếu) được ghi nợ (`rough`). Dịch xong app tự làm bù một lần, chỉ gửi đúng những câu đó kèm vài câu quanh nó. Còn sót thì hiện nút *Trau chuốt N câu còn nợ*, và lọc được trong danh sách câu.
 
+Câu dịch hiện dần ngay khi AI viết ra (Gemini trả theo dòng chảy), chấm tròn rỗng là bản nháp đang chờ trau chuốt. Câu bạn sửa trong lúc chờ được giữ nguyên.
+
+### Tiếng Anh
+
+Bấm *English* / *Tiếng Việt* ở thanh dưới cùng để đổi, việc đang làm được mở lại đúng chỗ. Máy mới cài tự theo ngôn ngữ của Windows. Trong code, chữ giao diện viết bằng tiếng Việt qua `tx('...')`; bản tiếng Anh nằm ở `src/core/en.ts`. Thêm chữ mới mà quên dịch thì `npm test` báo ngay.
+
 ### Xem video
 
 Thanh tua dưới video: bấm hoặc kéo, rê chuột để xem giờ và câu thoại ở đó. `F` hoặc bấm đúp để xem toàn màn hình, `T` để phóng to khung video và tạm ẩn hai bên, `Shift` + mũi tên để tua 5 giây. Đủ phím tắt nằm ở góc dưới bên trái.
@@ -110,7 +116,7 @@ Mô hình tiếng Việt không nghe ra dấu câu và tên riêng: app tự ch�
 src/core/     Logic thuần, có test: đọc SRT, căn giờ, ngắt câu, ghép bản dịch, đoán độ lệch, xếp giọng đọc, vẽ chữ
 src/ui/       Giao diện React
 electron/     Phần nền: ffmpeg, dịch, giọng đọc, nghe tiếng nói (asr.ts, asr-worker.ts), xuất video
-tests/        core.test.ts (npm test); e2e.mjs, formats.mjs, asr.mjs, batch.mjs, cast.mjs và ui.mjs chạy app thật
+tests/        core.test.ts (npm test); e2e.mjs, formats.mjs, asr.mjs, batch.mjs, cast.mjs, ui.mjs và english.mjs chạy app thật
 ```
 
 `src/core/draw.ts` là hàm vẽ phụ đề duy nhất, dùng chung cho xem trước và xuất, nên hai bên luôn giống nhau.

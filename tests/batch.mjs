@@ -11,7 +11,7 @@ ff('-i', path.join(D, 'phim.mp4'), '-i', path.join(D, 'goc_lech.srt'), '-map', '
 fs.writeFileSync(path.join(S, 'Tập 4.mkv'), 'hỏng');
 fs.copyFileSync(path.join(D, 'on.mp4'), path.join(S, 'Tập 10.mp4'));
 fs.copyFileSync(path.join(D, 'phim.mp4'), path.join(S, 'Tập 11.mp4')); fs.writeFileSync(path.join(S, 'Tập 11.vi.srt'), 'của người dùng');
-const app = await _electron.launch({ args: ['.', '--no-sandbox', `--user-data-dir=${path.join(D, 'user-asr')}`] });
+const app = await _electron.launch({ args: ['.', '--no-sandbox', '--lang=vi', `--user-data-dir=${path.join(D, 'user-asr')}`] });
 const page = await app.firstWindow(), errs = []; page.on('pageerror', (e) => errs.push(e.message)); await page.setViewportSize({ width: 1080, height: 680 });
 const menu = async (n) => { await page.getByRole('button', { name: 'Mở', exact: true }).click(); await page.locator('[role=menuitem]').filter({ has: page.getByText(n, { exact: true }) }).click(); };
 await app.evaluate(({ dialog }, dir) => {

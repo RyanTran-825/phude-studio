@@ -3,7 +3,7 @@
 import { _electron } from 'playwright-core';
 import fs from 'node:fs'; import path from 'node:path';
 const D = path.resolve(process.argv[2]), user = path.join(D, 'user-asr');
-const app = await _electron.launch({ args: ['.', '--no-sandbox', `--user-data-dir=${user}`], env: { ...process.env, NODE_USE_ENV_PROXY: '1' } });
+const app = await _electron.launch({ args: ['.', '--no-sandbox', '--lang=vi', `--user-data-dir=${user}`], env: { ...process.env, NODE_USE_ENV_PROXY: '1' } });
 const page = await app.firstWindow(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.setViewportSize({ width: 1440, height: 860 });
 const menu = async (n) => { await page.getByRole('button', { name: 'Mở', exact: true }).click(); await page.locator('[role=menuitem]').filter({ has: page.getByText(n, { exact: true }) }).click(); };

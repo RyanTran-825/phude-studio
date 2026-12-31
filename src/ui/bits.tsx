@@ -1,3 +1,4 @@
+import { tx } from '../core/i18n';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { formatTime, parseTime } from '../core/srt';
 
@@ -16,7 +17,7 @@ export function TimeInput({ value, onChange, label }: { value: number; onChange:
   useEffect(() => setText(null), [value]);
   const commit = () => { if (text != null) { const t = parseTime(text); if (t != null) onChange(t); setText(null); } };
   return (
-    <input className="time-input" aria-label={label} title={`${label}. Phím lên/xuống: 0,1 giây; giữ Shift: 1 giây`} value={text ?? formatTime(value)}
+    <input className="time-input" aria-label={label} title={tx`${label}. Phím lên/xuống: 0,1 giây; giữ Shift: 1 giây`} value={text ?? formatTime(value)}
       onChange={(e) => setText(e.target.value)} onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === 'Enter') commit();

@@ -12,7 +12,31 @@ export class HttpError extends Error {
   constructor(public status: number, msg: string, public daily = false, public wait = 0) { super(msg); }
 }
 
-export async function get(url: string, init: RequestInit, signal: AbortSignal, tries = 4, timeout = 90000): Promise<any> {
+/** Đọc kết quả theo dòng chảy (SSE), báo phần chữ đã có sau mỗi mẩu. Trả về đúng dạng của lần gọi thường. */
+async function readStream(res: Response, onText: (text: string) => void): Promise<any> {
+  const dec = new TextDecoder(), rd = res.body!.getReader();
+  let buf = '', text = '', last: any = null;
+  const eat = (line: string) => {
+    if (!line.startsWith('data:')) return;
+    let j: any;
+    try { j = JSON.parse(line.slice(5)); } catch { return; }
+    if (j.error) throw new HttpError(j.error.code ?? 500, `Dịch vụ trả lỗi ${j.error.code ?? 500}. ${j.error.message ?? ''}`);
+    last = j;
+    const add = (j.candidates?.[0]?.content?.parts ?? []).filter((p: any) => !p.thought).map((p: any) => p.text ?? '').join('');
+    if (add) onText(text += add);
+  };
+  for (;;) {
+    const { done, value } = await rd.read();
+    buf += done ? dec.decode() + '\n' : dec.decode(value, { stream: true });
+    const lines = buf.split(/\r?\n/); buf = lines.pop()!;
+    lines.forEach(eat);
+    if (done) break;
+  }
+  const c = last?.candidates?.[0];
+  return { ...last, candidates: [{ ...c, content: { parts: text ? [{ text }] : [] } }] };
+}
+
+export async function get(url: string, init: RequestInit, signal: AbortSignal, tries = 4, timeout = 90000, onText?: (text: string) => void): Promise<any> {
   for (let i = 0; ; i++) {
     if (signal.aborted) throw new Cancelled();
     let res: Response;
@@ -23,7 +47,14 @@ export async function get(url: string, init: RequestInit, signal: AbortSignal, t
       if (i < 2) { await sleep(1200 * (i + 1), signal); continue; }
       throw new Error('Không kết nối được máy chủ dịch. Kiểm tra mạng rồi thử lại.');
     }
-    if (res.ok) return res.json();
+    if (res.ok) {
+      // Mạng đứt giữa chừng: coi như máy chủ bận để được thử lại, chứ không bỏ cả lượt dịch
+      try { return onText && res.body && /event-stream/.test(res.headers.get('content-type') ?? '') ? await readStream(res, onText) : await res.json(); } catch (e: any) {
+        if (signal.aborted) throw new Cancelled();
+        if (e instanceof HttpError) throw e;
+        throw new HttpError(503, 'Mất kết nối giữa chừng.');
+      }
+    }
     if ((res.status === 429 || res.status >= 500) && i < tries) { await sleep(2500 * 2 ** i, signal); continue; }
     const body = await res.text().catch(() => '');
     let msg = '';
@@ -61,7 +92,7 @@ const span = (ms: number) => { const m = Math.max(1, Math.round(ms / 60e3)); ret
 export function geminiGate(key: string, model: string | undefined, signal: AbortSignal, onStatus: (text: string) => void, mode: OnBusy = 'smart', resume = false) {
   const first = model || DEFAULT_MODEL, used = new Set<string>(), waits = WAITS[mode] ?? WAITS.smart, id = (m: string) => `${key}|${m}`, PATIENCE = 2;
   let models = mode === 'wait' ? [first] : [...new Set([first, ...SPARE.filter((m) => mode === 'switch' || !m.endsWith('-lite'))])], patience = PATIENCE;
-  const send = async (body: unknown, timeout?: number, rounds = waits.length): Promise<any> => {
+  const send = async (body: unknown, timeout?: number, rounds = waits.length, onText?: (text: string) => void): Promise<any> => {
     const init = { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) };
     for (let round = 0; ; round++) {
       let last: HttpError | undefined;
@@ -79,7 +110,7 @@ export function geminiGate(key: string, model: string | undefined, signal: Abort
       const tries = mode === 'smart' && patience > 0 && live.includes(first) ? [first] : live;
       for (const m of tries) {
         try {
-          const j = await get(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, init, signal, 0, timeout);
+          const j = await get(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:${onText ? 'streamGenerateContent?alt=sse' : 'generateContent'}`, init, signal, 0, timeout, onText);
           used.add(m);
           if (m === first) patience = PATIENCE;
           // Lần sau hỏi thẳng model vừa chạy được, đỡ chờ model đang bận

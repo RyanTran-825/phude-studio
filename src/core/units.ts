@@ -12,35 +12,49 @@ export function planTranslation(src: Cue[], targets: Cue[]) {
     const flat = u.map((c) => c.text.replace(/\s+/g, ' ').trim()).join(' ');
     return u.length === 1 && isDialogue(u[0].text) ? u[0].text.split('\n').map((text) => ({ i, text })) : [{ i, text: flat }];
   });
-  const parts = units.map(() => [] as string[]), left = units.map(() => 0);
-  jobs.forEach((j) => left[j.i]++);
-  const raw = new Set<number>(), broken = new Set<number>();
+  const texts: (string | undefined)[] = jobs.map(() => undefined), raws: boolean[] = [], ids = units.map(() => newId());
+  const linesOf: number[][] = units.map(() => []);
+  jobs.forEach((j, k) => linesOf[j.i].push(k));
+  const blank = new Set<number>();
   const plan = {
     lines: jobs.map((j) => j.text),
     /** Câu gốc của từng dòng; dòng thuộc câu có hai người nói thì để trống */
     cueOf: jobs.map((j) => (isDialogue(units[j.i][0].text) ? undefined : units[j.i][0])),
     /** Các câu gốc và số giây hiện trên màn hình của từng dòng */
-    secs: jobs.map((j) => { const u = units[j.i], n = jobs.filter((x) => x.i === j.i).length; return (u[u.length - 1].end - u[0].start) / 1000 / n; }), total: units.reduce((n, u) => n + u.length, 0),
+    secs: jobs.map((j) => { const u = units[j.i], n = linesOf[j.i].length; return (u[u.length - 1].end - u[0].start) / 1000 / n; }), total: units.reduce((n, u) => n + u.length, 0),
     /** Số giây lặng ngay trước từng dòng, để biết chỗ chuyển cảnh */
     gaps: jobs.map((j, k) => (j.i && jobs[k - 1].i !== j.i ? Math.max(0, units[j.i][0].start - units[j.i - 1][units[j.i - 1].length - 1].end) / 1000 : 0)),
     /** Các câu gốc của từng dòng */
     unitOf: jobs.map((j) => units[j.i]),
-    ready: [] as DstCue[], covered: new Set<string>(), empty: 0,
+    ready: [] as DstCue[], covered: new Set<string>(),
+    /** Số câu gốc đã có kết quả nhưng trống */
+    empty: 0,
     /** true: câu nào thiếu một dòng thì bỏ qua cả câu, giữ bản cũ */
     whole: false,
-    /** rough: những dòng mới là bản nháp */
-    take(at: number, t: string[], rough: boolean[] = []) {
-      t.forEach((text, k) => {
-        const j = jobs[at + k];
-        if (!j) return;
-        if (text) parts[j.i].push(text); else if (plan.whole) broken.add(j.i);
-        if (rough[k]) raw.add(j.i);
-        if (--left[j.i]) return;
-        const u = units[j.i];
-        if (!parts[j.i].length || broken.has(j.i)) { plan.empty += u.length; return; }
-        plan.ready.push({ id: newId(), start: u[0].start, end: u[u.length - 1].end, text: parts[j.i].join('\n'), srcIds: u.map((c) => c.id), ...(raw.has(j.i) ? { rough: true } : {}) });
-        u.forEach((c) => plan.covered.add(c.id));
-      });
+    /**
+     * Nhận kết quả từ dòng at. rough: những dòng mới là bản nháp. Gọi lại cho cùng một dòng thì bản sau thay bản trước.
+     * Trả về những câu vừa đủ dòng hoặc vừa đổi.
+     */
+    take(at: number, t: string[], rough: boolean[] = []): DstCue[] {
+      const hit = new Set<number>(), out: DstCue[] = [];
+      t.forEach((text, k) => { const j = jobs[at + k]; if (!j) return; texts[at + k] = text; raws[at + k] = !!rough[k]; hit.add(j.i); });
+      for (const i of hit) {
+        const u = units[i], mine = linesOf[i];
+        if (mine.some((k) => texts[k] === undefined)) continue;
+        const got = mine.map((k) => texts[k]!).filter(Boolean), old = plan.ready.findIndex((d) => d.id === ids[i]);
+        const cue: DstCue | null = got.length && !(plan.whole && got.length < mine.length)
+          ? { id: ids[i], start: u[0].start, end: u[u.length - 1].end, text: got.join('\n'), srcIds: u.map((c) => c.id), ...(mine.some((k) => raws[k]) ? { rough: true } : {}) } : null;
+        if (!cue) { if (old < 0) blank.add(i); }
+        else {
+          blank.delete(i);
+          const was = plan.ready[old];
+          if (was && was.text === cue.text && !was.rough === !cue.rough) continue;
+          if (old < 0) plan.ready.push(cue); else plan.ready[old] = cue;
+          u.forEach((c) => plan.covered.add(c.id)); out.push(cue);
+        }
+      }
+      plan.empty = [...blank].reduce((n, i) => n + units[i].length, 0);
+      return out;
     },
   };
   return plan;
