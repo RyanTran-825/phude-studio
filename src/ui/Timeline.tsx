@@ -14,6 +14,23 @@ const C = { bg: '#1f2833', ruler: '#2e3a49', tick: '#5b6c82', text: '#a9b6c5', w
 
 type Drag = { kind: 'seek' } | { kind: 'move' | 'start' | 'end'; track: Track; id: string; grab: number; start: number; end: number; mate?: string };
 
+const shortcuts = () => set({ ask: { title: 'Phím tắt và cách kéo', options: [], body: `Xem video
+Space: phát, dừng
+Mũi tên trái, phải: tua 1 giây; giữ Shift: 5 giây
+, và . : lùi, tới một khung hình
+F: toàn màn hình. T: phóng to khung video
+
+Sửa câu
+Mũi tên lên, xuống: câu trước, câu sau
+[ và ]: đặt giờ bắt đầu, kết thúc tại vị trí phát
+S: ngắt câu dịch đang chọn. Delete: xóa câu
+Ctrl + Z, Ctrl + Y: hoàn tác, làm lại
+
+Trên timeline
+Kéo câu để dời, kéo mép để đổi giờ. Bấm đúp để nghe câu đó
+Lăn chuột để cuộn, Ctrl + lăn để phóng
+Giữ Alt khi kéo để không hít vào mốc` } });
+
 export function Timeline() {
   const ref = useRef<HTMLCanvasElement>(null);
   const view = useRef({ px: 90, left: 0 }); // px mỗi giây, mép trái tính bằng ms
@@ -224,8 +241,8 @@ export function Timeline() {
       <canvas ref={ref} style={{ height: TIMELINE_H }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onDoubleClick={(e) => { const h = hit(e.nativeEvent.offsetX, e.nativeEvent.offsetY); if (h) clock.playRange(h.start, h.end); }} />
       <div className="timeline-foot">
-        <span className="hint">Kéo để dời câu, kéo mép để đổi giờ. Lăn chuột để cuộn, Ctrl + lăn để phóng. Giữ Alt để không hít vào mốc.</span>
-        <UpdateButton /><label className="inline">Phóng <input type="range" min={0} max={100} value={(Math.log(zoom / 2) / Math.log(250)) * 100} onChange={(e) => setPx(2 * 250 ** (+e.target.value / 100))} /></label>
+        <button className="link muted" onClick={shortcuts}>Phím tắt và cách kéo</button>
+        <UpdateButton /><label className="inline" title="Ctrl + lăn chuột trên timeline">Phóng timeline <input type="range" min={0} max={100} value={(Math.log(zoom / 2) / Math.log(250)) * 100} onChange={(e) => setPx(2 * 250 ** (+e.target.value / 100))} /></label>
       </div>
     </section>
   );

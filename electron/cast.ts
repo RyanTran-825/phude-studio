@@ -13,7 +13,7 @@ export interface CastReq {
   /** Câu người dùng đã xác nhận người nói, nằm trong đoạn này */
   known: { start: number; end: number; text: string; who: string }[];
   table: string; before: string[];
-  toName: string; vi: boolean; note?: string; model?: string; onBusy?: OnBusy;
+  toName: string; vi: boolean; note?: string; model?: string; onBusy?: OnBusy; resume?: boolean;
 }
 const clock = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 const S = { type: 'STRING' }, I = { type: 'INTEGER' };
@@ -72,7 +72,7 @@ export async function scanCast(r: CastReq, key: string, tmp: string, signal: Abo
     r.before.length ? `Các câu ngay trước đoạn này:\n${r.before.join('\n')}` : '',
     `Các câu cần xác định:\n${r.lines.map((l) => `${l.i} [${clock(l.start - base)}-${clock(l.end - base)}] ${l.text}`).join('\n')}`,
   ].filter(Boolean).join('\n\n') });
-  const gate = geminiGate(key, r.model, signal, (t) => onP(t, null), r.onBusy);
+  const gate = geminiGate(key, r.model, signal, (t) => onP(t, null), r.onBusy, r.resume);
   onP(seen ? 'AI đang xem và nhận diện người nói' : 'AI đang đọc lời thoại để nhận diện người nói', null);
   for (let k = 0; ; k++) {
     const j = await gate.send({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA } }, 300000);

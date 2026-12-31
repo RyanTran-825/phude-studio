@@ -3,7 +3,7 @@ import { Cue, DstCue, emptyProject, Project, VideoInfo } from '../core/types';
 import { cuesFromWords, Word } from '../core/words';
 import { fitToSource } from '../core/fit';
 import { parseSubtitles, toSrt } from '../core/srt';
-import { planTranslation, untranslated } from '../core/units';
+import { planPolish, planTranslation, roughCues, untranslated } from '../core/units';
 import { Found, looksVietnamese, pickInner } from '../core/folder';
 import { findSeries, unheard } from '../core/cast';
 import { castArgs, identify, seriesById, stamp, startSeries, useCast } from './cast';
@@ -13,7 +13,7 @@ import { call, Cancel, on } from './native';
 export interface Row extends Found { on: boolean; state: 'wait' | 'run' | 'ok' | 'part' | 'bad'; note: string; unsure: number }
 export interface BatchOptions {
   asr: { langName: string; engine: string; careful: boolean };
-  tr: { engine: string; from: string; to: string; toName: string; model: string; note: string; tone?: string; accent?: string; polish?: boolean; onBusy?: string };
+  tr: { engine: string; from: string; to: string; toName: string; model: string; note: string; tone?: string; accent?: string; polish?: boolean; onBusy?: string; resume?: boolean };
   lang3: string; series: 'auto' | 'none' | string; media: boolean; output: 'srt' | 'video'; gentle: boolean;
 }
 interface State { open: boolean; rows: Row[]; running: boolean; label: string; p: number | null; began: number; summary: string }
@@ -77,7 +77,7 @@ async function one(r: Row, o: BatchOptions) {
       current = 'translate';
       try {
         if (stopped) throw new Cancel('Đã dừng');
-        const got = await identify({ src: p.src, seriesId: sr.id, video: o.media ? r.path : null, duration: v.duration, toName: o.tr.toName, vi: o.tr.to === 'vi', note: o.tr.note, model: o.tr.model, onBusy: o.tr.onBusy, as: 'translate', onWindow: (src) => { p.src = src; if (stopped) throw new Cancel('Đã dừng'); } });
+        const got = await identify({ src: p.src, seriesId: sr.id, video: o.media ? r.path : null, duration: v.duration, toName: o.tr.toName, vi: o.tr.to === 'vi', note: o.tr.note, model: o.tr.model, onBusy: o.tr.onBusy, resume: o.tr.resume, as: 'translate', onWindow: (src) => { p.src = src; if (stopped) throw new Cancel('Đã dừng'); } });
         added = got.added; p.brief = got.brief || p.brief;
       } finally { current = ''; await call('writeText', file, JSON.stringify(p)); }
     }
@@ -86,7 +86,7 @@ async function one(r: Row, o: BatchOptions) {
   if (miss.length) {
     const plan = planTranslation(p.src, miss), old: DstCue[] = p.dst;
     say(`Đang dịch ${miss.length} câu`, 0);
-    const off = on('translated', (at: number, t: string[]) => { plan.take(at, t); say(`Đang dịch, xong ${plan.covered.size}/${plan.total} câu`, plan.covered.size / plan.total); });
+    const off = on('translated', (at: number, t: string[], rough?: boolean[]) => { plan.take(at, t, rough); say(`Đang dịch, xong ${plan.covered.size}/${plan.total} câu`, plan.covered.size / plan.total); });
     try { extra = await invoke<string>('translate', 'translate', { ...o.tr, brief: p.brief, lines: plan.lines, ...castArgs(sheet(), plan, p.src) }); } finally {
       off(); empty = plan.empty;
       if (plan.ready.length) {
@@ -96,7 +96,23 @@ async function one(r: Row, o: BatchOptions) {
       }
     }
   }
-  if (miss.length || !r.done) { await call('writeText', srt, '\uFEFF' + toSrt(p.dst, p.fit)); patchRow(r.path, { done: srt }); }
+  // Câu nào mới là bản nháp (Gemini bận lúc trau chuốt, lần này hoặc lần trước) thì làm bù riêng
+  const owe = o.tr.engine === 'gemini' ? roughCues(p.src, p.dst).length : 0;
+  if (owe) {
+    const { plan, drafts, keep } = planPolish(p.src, p.dst);
+    say(`Đang trau chuốt bù ${owe} câu`, 0);
+    const off = on('translated', (at: number, t: string[]) => plan.take(at, t));
+    try { await invoke('translate', 'translate', { ...o.tr, polish: true, brief: p.brief, lines: plan.lines, drafts, keep, ...castArgs(sheet(), plan, p.src) }); } catch (e) { if (e instanceof Cancel) throw e; } finally {
+      off();
+      if (plan.ready.length) {
+        p.src = stamp(sheet(), p.src, plan.covered);
+        p.dst = [...p.dst.filter((d) => !d.srcIds.some((x) => plan.covered.has(x))), ...fitToSource(p.src, plan.ready, p.fit)].sort((a, b) => a.start - b.start);
+        await call('writeText', file, JSON.stringify(p));
+      }
+    }
+  }
+  const left = roughCues(p.src, p.dst).length;
+  if (miss.length || owe || !r.done) { await call('writeText', srt, '\uFEFF' + toSrt(p.dst, p.fit)); patchRow(r.path, { done: srt }); }
   if (o.output === 'video') {
     say('Ghép phụ đề vào video', 0);
     const id = await call<string>('exportBegin');
@@ -105,7 +121,7 @@ async function one(r: Row, o: BatchOptions) {
     } finally { call('exportEnd', id); }
   }
   const unsure = p.src.filter((c) => c.unsure).length;
-  patchRow(r.path, { state: empty ? 'part' : 'ok', unsure, note: [`${p.src.length} câu, ${how}`, unsure ? `${unsure} câu nên nghe lại` : '', empty ? `${empty} câu chưa dịch được` : '', added ? `Thêm ${added} nhân vật vào bảng` : '', extra].filter(Boolean).join('. ') });
+  patchRow(r.path, { state: empty || left ? 'part' : 'ok', unsure, note: [`${p.src.length} câu, ${how}`, unsure ? `${unsure} câu nên nghe lại` : '', empty ? `${empty} câu chưa dịch được` : '', left ? `${left} câu chưa trau chuốt, chạy lại để làm nốt` : '', added ? `Thêm ${added} nhân vật vào bảng` : '', extra].filter(Boolean).join('. ') });
 }
 
 export async function runBatch(o: BatchOptions) {

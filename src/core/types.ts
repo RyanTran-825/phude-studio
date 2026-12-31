@@ -32,6 +32,8 @@ export interface DstCue extends Cue {
   voice?: string;
   /** Người dùng đã tự sửa chữ */
   mine?: boolean;
+  /** Mới là bản nháp: lượt trau chuốt bị lỗi nên câu này còn nợ một lượt */
+  rough?: boolean;
 }
 
 export type Track = 'src' | 'dst';

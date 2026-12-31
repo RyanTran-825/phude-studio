@@ -11,6 +11,7 @@ const errors = [];
 const page = await app.firstWindow();
 page.on('pageerror', (e) => errors.push('pageerror ' + e.message)); page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 await page.setViewportSize({ width: 1440, height: 860 });
+const menu = async (n) => { await page.getByRole('button', { name: 'Mở', exact: true }).click(); await page.locator('[role=menuitem]').filter({ has: page.getByText(n, { exact: true }) }).click(); };
 const step = async (n, f) => { const t = Date.now(); try { const r = await f(); console.log('OK  ', n, r ?? '', `${Date.now() - t}ms`); } catch (e) { console.log('FAIL', n, e.message); await shot('fail'); await app.close(); process.exit(1); } };
 const shot = (n) => page.screenshot({ path: path.join(D, `shot-${n}.png`) });
 const open = (f) => app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, f);
@@ -30,12 +31,12 @@ await app.evaluate(({ dialog }, voice) => {
   };
 }, path.join(D, 'voice.mp3'));
 
-await step('mở video', async () => { await open(path.join(D, 'phim.mp4')); await page.getByRole('button', { name: 'Mở video' }).first().click(); await page.waitForFunction(() => document.querySelector('video')?.readyState >= 2); });
-await step('mở phụ đề gốc', async () => { await open(path.join(D, 'goc_lech.srt')); await page.getByRole('button', { name: 'Phụ đề gốc', exact: true }).click(); await gotToast('Đã nạp 12 câu'); });
+await step('mở video', async () => { await open(path.join(D, 'phim.mp4')); await menu('Video'); await page.waitForFunction(() => document.querySelector('video')?.readyState >= 2); });
+await step('mở phụ đề gốc', async () => { await open(path.join(D, 'goc_lech.srt')); await menu('Phụ đề gốc'); await gotToast('Đã nạp 12 câu'); });
 await step('tự căn lệch 3,2 giây', async () => { await tab('Căn giờ'); await page.getByRole('button', { name: 'Tìm độ lệch' }).click(); const t = await page.locator('.result').innerText(); await shot('timing'); if (!/-3\.[12]\d/.test(t)) throw new Error(t); await page.getByRole('button', { name: 'Áp dụng' }).click(); return t.replace(/\n+/g, ' | '); });
-await step('dịch', async () => { await tab('Dịch'); await page.getByRole('button', { name: 'Dịch 12 câu' }).click(); await page.locator('.jobcard.run').waitFor(); await page.locator('.jobstrip').waitFor(); await shot('dang-dich'); await gotToast('Đã dịch đủ 12 câu'); await page.locator('.jobcard.ok').waitFor(); await shot('translate'); return page.locator('.list-head .muted').innerText(); });
+await step('dịch', async () => { await tab('Dịch'); await page.getByRole('button', { name: 'Dịch 12 câu' }).click(); await page.locator('.jobcard.run').waitFor(); await page.locator('.jobstrip').waitFor(); await shot('dang-dich'); await page.locator('.jobcard', { hasText: 'Đã dịch đủ 12 câu' }).waitFor(); await page.locator('.jobcard.ok').waitFor(); await shot('translate'); return page.locator('.list-head input').getAttribute('title'); });
 await step('ngắt câu và hoàn tác', async () => {
-  const n = () => page.locator('.list-head .muted').innerText();
+  const n = () => page.locator('.list-head input').getAttribute('title');
   const before = await n();
   await page.locator('.row.dst').nth(3).click(); await page.locator('.editor.dst').getByRole('button', { name: 'Ngắt câu' }).first().click();
   const mid = await n(); if (mid === before) throw new Error('không ngắt');
@@ -43,14 +44,15 @@ await step('ngắt câu và hoàn tác', async () => {
 });
 await step('kéo ranh giới hai phần câu dịch', async () => {
   await page.locator('.row.dst').first().click(); await page.waitForTimeout(200);
-  const g = page.locator('.sb-grip').first(), b = await g.boundingBox();
+  { const x = page.locator('.editor.dst .fold:not([open]) > summary'); while (await x.count()) { await x.first().click(); await page.waitForTimeout(60); } }
+  const g = page.locator('.sb-grip').first(); await g.scrollIntoViewIfNeeded(); const b = await g.boundingBox();
   const v = () => page.locator('.editor.dst .time-input').nth(1).inputValue(); const a = await v();
   await page.mouse.move(b.x + 7, b.y + 15); await page.mouse.down(); await page.mouse.move(b.x + 47, b.y + 15, { steps: 5 }); await page.mouse.up();
   const c = await v(); if (a === c) throw new Error('không đổi'); eq(c, await page.locator('.editor.dst .time-input').nth(2).inputValue(), 'hai phần phải liền nhau');
   await shot('cue'); return `${a} -> ${c}`;
 });
 await step('kiểu chữ song ngữ', async () => { await tab('Kiểu chữ'); await page.getByRole('radio', { name: 'Song ngữ' }).click(); await page.getByRole('radio', { name: 'Chỉnh câu dịch' }).click(); await page.getByRole('button', { name: /Vàng viền đen/ }).click(); await page.waitForTimeout(300); await shot('style'); });
-await step('kéo phụ đề trên video', async () => {
+await step('kéo phụ đề trên video', async () => { await page.locator('.group.fold > summary', { hasText: 'Vị trí' }).click();
   const c = page.locator('.frame canvas'), b = await c.boundingBox(); const y = b.y + b.height * 0.9;
   await page.mouse.move(b.x + b.width / 2, y); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2 + 60, y - 40, { steps: 4 }); await page.mouse.up();
   const t = await page.locator('.slider', { hasText: 'Dọc' }).locator('output').innerText(); if (t === '94%') throw new Error('không đổi vị trí'); await page.keyboard.press('Control+z'); return t;
@@ -73,7 +75,7 @@ const secs = (t) => t.split(/[:,]/).reduce((a, x, i) => (i < 3 ? a * 60 + +x : a
 const partStart = async () => secs(await page.locator('.part').nth(1).locator('.time-input').inputValue());
 const near = (a, b, m) => { if (Math.abs(a - b) > 0.35) throw new Error(`${m}: ${a} so với ${b}`); return `${a} giây (đúng: ${b})`; };
 await step('mở 2 file phụ đề cho một video', async () => {
-  await many('phim cd2.srt', 'phim cd1.srt'); await page.getByRole('button', { name: 'Phụ đề gốc', exact: true }).click(); await page.locator('.ask').getByRole('button', { name: 'Thay' }).click();
+  await many('phim cd2.srt', 'phim cd1.srt'); await menu('Phụ đề gốc'); await page.locator('.ask').getByRole('button', { name: 'Thay' }).click();
   await page.locator('.part').nth(1).waitFor(); await shot('parts'); return near(await partStart(), truth[6][0] / 1000, 'phần 2');
 });
 await step('dời phần 2 rồi tự dò lại', async () => {
@@ -81,15 +83,15 @@ await step('dời phần 2 rồi tự dò lại', async () => {
   await i.getByRole('button', { name: 'Tự dò lại' }).click(); await page.waitForTimeout(400); return near(await partStart(), truth[6][0] / 1000, 'dò lại');
 });
 await step('nối thêm từng file', async () => {
-  await open(path.join(D, 'phim cd1.srt')); await page.getByRole('button', { name: 'Phụ đề gốc', exact: true }).click(); await page.locator('.ask').getByRole('button', { name: 'Thay' }).click(); await page.waitForTimeout(400);
-  await open(path.join(D, 'phim cd2.srt')); await page.getByRole('button', { name: 'Phụ đề gốc', exact: true }).click(); await page.locator('.ask').getByRole('button', { name: 'Nối tiếp' }).click(); await page.waitForTimeout(600);
+  await open(path.join(D, 'phim cd1.srt')); await menu('Phụ đề gốc'); await page.locator('.ask').getByRole('button', { name: 'Thay' }).click(); await page.waitForTimeout(400);
+  await open(path.join(D, 'phim cd2.srt')); await menu('Phụ đề gốc'); await page.locator('.ask').getByRole('button', { name: 'Nối tiếp' }).click(); await page.waitForTimeout(600);
   return near(await partStart(), truth[6][0] / 1000, 'phần 2');
 });
 await step('bản dịch 2 file, thiếu một câu', async () => {
-  await many('dich cd1.srt', 'dich cd2.srt'); await page.getByRole('button', { name: 'Bản dịch', exact: true }).click(); await page.locator('.ask').getByRole('button', { name: 'Thay' }).click(); await page.waitForTimeout(600);
+  await many('dich cd1.srt', 'dich cd2.srt'); await menu('Bản dịch'); await page.locator('.ask').getByRole('button', { name: 'Thay' }).click(); await page.waitForTimeout(600);
   const rows = await page.locator('.row').evaluateAll((l) => l.map((r) => [r.className.includes('dst'), r.querySelector('.x').textContent]));
   const k = rows.findIndex((r) => r[1] === truth[8][2]); const next = rows[k + 1];
-  if (!next?.[0] || !next[1].includes(truth[8][2].slice(0, 12))) throw new Error(JSON.stringify(rows)); return page.locator('.list-head .muted').innerText();
+  if (!next?.[0] || !next[1].includes(truth[8][2].slice(0, 12))) throw new Error(JSON.stringify(rows)); return page.locator('.list-head input').getAttribute('title');
 });
 console.log('lỗi trong giao diện:', errors.length ? errors : 'không');
 await app.close();

@@ -17,7 +17,7 @@ App desktop Windows để chèn, dịch, căn giờ phụ đề và thêm thuy�
 
 ## Làm một video
 
-1. **Mở video**, rồi mở **Phụ đề gốc** (SRT, VTT, ASS; kéo thả cũng được).
+1. Bấm **Mở**, chọn **Video**, rồi **Phụ đề gốc** (SRT, VTT, ASS; kéo thả cũng được).
    Video dùng nhiều file phụ đề (CD1, CD2...): chọn hết các file cùng lúc, hoặc mở thêm rồi chọn *Nối tiếp phía sau*. App xếp theo số trong tên file và dò tiếng nói để đặt từng phần; chỉnh lại ở thẻ **Căn giờ**.
    Video không có file phụ đề: thẻ **Dịch**, mục *Tạo phụ đề gốc từ âm thanh*, chọn tiếng nói trong video rồi bấm nghe. Câu nào có từ nghe chưa rõ sẽ mang nhãn "nghe lại" trong danh sách.
 2. Phụ đề lệch: thẻ **Căn giờ**, bấm *Tìm độ lệch*, hoặc dời tay, hoặc kéo giãn theo hai mốc.
@@ -73,13 +73,19 @@ Bảng lưu trong thư mục dữ liệu của app (`series/`). Nút *Xuất*, *
 
 ### Văn phong bản dịch (Gemini)
 
-Chọn *Sát nghĩa*, *Tự nhiên* hoặc *Hài, lầy*, và giọng Bắc, Nam hay trung tính. *Trau chuốt thêm một lượt* cho AI đọc lại bản nháp như lời diễn rồi viết lại câu còn mùi dịch (tốn gấp đôi lượt gọi). Câu bạn tự sửa được nhớ làm mẫu văn phong cho cả phim. Câu nào chưa ưng thì chọn nó và bấm *Gợi ý cách nói khác*. Lời dặn cho AI nằm ở `electron/style.ts`.
+Chọn *Sát nghĩa*, *Tự nhiên* hoặc *Hài, lầy*, và giọng Bắc, Nam hay trung tính. Cách dịch *Kỹ nhất* gửi bản nháp đi biên tập thêm một lượt; *Tiết kiệm lượt* cho AI vừa nháp vừa tự sửa trong một lượt, tốn một nửa. Câu bạn tự sửa được nhớ làm mẫu văn phong cho cả phim. Câu nào chưa ưng thì chọn nó và bấm *Gợi ý cách nói khác*. Lời dặn cho AI nằm ở `electron/style.ts`.
 
-Khi Gemini quá tải (lỗi 503, do phía Google), chọn *đổi sang model khác* cho nhanh hoặc *chờ đúng model này* để văn phong đều. Câu nào AI trả lại nguyên tiếng gốc thì app hỏi lại; vẫn không được thì tính là câu còn thiếu.
+Mỗi lượt gửi tối đa 120 câu, cắt ở chỗ lặng dài để không đứt cảnh (`src/core/chunk.ts`): tập 400 câu tốn khoảng 8 lượt, hoặc 4 lượt ở chế độ tiết kiệm. Khi model đã chọn bận, app chờ một chút rồi mới sang model ngang cỡ; hết lượt miễn phí trong ngày cũng vậy. Mọi model đều hết lượt thì app chờ tới giờ Google cấp lượt mới (nửa đêm giờ Thái Bình Dương, 14:00 hoặc 15:00 giờ Việt Nam) rồi tự dịch tiếp. Câu nào AI trả lại nguyên tiếng gốc thì app hỏi lại; vẫn không được thì tính là câu còn thiếu.
+
+Câu nào chưa qua được lượt trau chuốt (Gemini bận, hoặc trả thiếu) được ghi nợ (`rough`). Dịch xong app tự làm bù một lần, chỉ gửi đúng những câu đó kèm vài câu quanh nó. Còn sót thì hiện nút *Trau chuốt N câu còn nợ*, và lọc được trong danh sách câu.
+
+### Xem video
+
+Thanh tua dưới video: bấm hoặc kéo, rê chuột để xem giờ và câu thoại ở đó. `F` hoặc bấm đúp để xem toàn màn hình, `T` để phóng to khung video và tạm ẩn hai bên, `Shift` + mũi tên để tua 5 giây. Đủ phím tắt nằm ở góc dưới bên trái.
 
 ### Cả thư mục
 
-Nút **Cả thư mục** làm lần lượt mọi video trong một thư mục (kể cả thư mục con): lấy file .srt cùng tên hoặc phụ đề trong video, không có thì nghe từ âm thanh, rồi dịch và lưu. Cạnh mỗi video có `.vi.srt` để xem ngay và `.phude` để mở lại sửa. Dừng giữa chừng thì lần sau chọn lại thư mục để làm tiếp. Mức *Vừa làm vừa dùng máy* chạy ở ưu tiên thấp nhất và ít luồng hơn.
+**Mở › Cả thư mục** làm lần lượt mọi video trong một thư mục (kể cả thư mục con): lấy file .srt cùng tên hoặc phụ đề trong video, không có thì nghe từ âm thanh, rồi dịch và lưu. Cạnh mỗi video có `.vi.srt` để xem ngay và `.phude` để mở lại sửa. Dừng giữa chừng thì lần sau chọn lại thư mục để làm tiếp. Mức *Vừa làm vừa dùng máy* chạy ở ưu tiên thấp nhất và ít luồng hơn.
 
 Bình thường chỉ chữ phụ đề được gửi đi; tạo phụ đề từ âm thanh chạy hẳn trên máy. Ngoại lệ duy nhất: khi dịch bằng Gemini có dùng bảng nhân vật và bật *Cho AI xem hình và nghe tiếng*, app gửi bản video thu nhỏ (360p, 2 hình/giây) kèm tiếng, ảnh và giọng mẫu nhân vật tới Gemini bằng API key của bạn. Tắt ô đó thì chỉ gửi lời thoại.
 
@@ -104,7 +110,7 @@ Mô hình tiếng Việt không nghe ra dấu câu và tên riêng: app tự ch�
 src/core/     Logic thuần, có test: đọc SRT, căn giờ, ngắt câu, ghép bản dịch, đoán độ lệch, xếp giọng đọc, vẽ chữ
 src/ui/       Giao diện React
 electron/     Phần nền: ffmpeg, dịch, giọng đọc, nghe tiếng nói (asr.ts, asr-worker.ts), xuất video
-tests/        core.test.ts (npm test); e2e.mjs, formats.mjs, asr.mjs, batch.mjs và cast.mjs chạy app thật
+tests/        core.test.ts (npm test); e2e.mjs, formats.mjs, asr.mjs, batch.mjs, cast.mjs và ui.mjs chạy app thật
 ```
 
 `src/core/draw.ts` là hàm vẽ phụ đề duy nhất, dùng chung cho xem trước và xuất, nên hai bên luôn giống nhau.

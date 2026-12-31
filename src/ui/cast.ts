@@ -62,7 +62,7 @@ export async function shrink(url: string, box?: [number, number, number, number]
   return c.toDataURL('image/jpeg', 0.86);
 }
 
-export interface Listen { src: Cue[]; seriesId: string; video: string | null; duration: number; toName: string; vi: boolean; note: string; model: string; onBusy?: string; as: 'cast' | 'translate'; onWindow?: (src: Cue[], k: number, n: number) => void }
+export interface Listen { src: Cue[]; seriesId: string; video: string | null; duration: number; toName: string; vi: boolean; note: string; model: string; onBusy?: string; resume?: boolean; as: 'cast' | 'translate'; onWindow?: (src: Cue[], k: number, n: number) => void }
 /** Nhận diện ai nói với ai cho mọi câu chưa biết; bổ sung nhân vật và cặp xưng hô mới vào bảng. */
 export async function identify(o: Listen): Promise<{ src: Cue[]; added: number; brief: string }> {
   let src = o.src, added = 0;
@@ -76,7 +76,7 @@ export async function identify(o: Listen): Promise<{ src: Cue[]; added: number; 
     const scan = await call<Scan>('scanCast', o.as, {
       video: o.video, from: w[0].start, to: Math.min(w[w.length - 1].end, o.duration || Infinity), lines: w.map((u, i) => ({ i, start: u.start, end: u.end, text: u.text })),
       chars: s.chars.filter((c) => c.img || c.voice).slice(0, 30).map((c) => ({ name: c.name, img: c.img, voice: c.voice })),
-      known: src.filter((c) => c.whoSet && c.start >= w[0].start && c.end <= w[w.length - 1].end && charOf(s, c.who)).slice(0, 40).map((c) => ({ start: c.start, end: c.end, text: c.text, who: sayOf(s, c)!.who })), table: castText(s), before, toName: o.toName, vi: o.vi, note: o.note, model: o.model, onBusy: o.onBusy,
+      known: src.filter((c) => c.whoSet && c.start >= w[0].start && c.end <= w[w.length - 1].end && charOf(s, c.who)).slice(0, 40).map((c) => ({ start: c.start, end: c.end, text: c.text, who: sayOf(s, c)!.who })), table: castText(s), before, toName: o.toName, vi: o.vi, note: o.note, model: o.model, onBusy: o.onBusy, resume: o.resume,
     });
     // Người dùng có thể vừa sửa bảng trong lúc chờ: ghép vào bản mới nhất
     const r = absorb(seriesById(o.seriesId) ?? s, scan);
@@ -143,7 +143,7 @@ type Plan = ReturnType<typeof planTranslation>;
 /** Phần bảng nhân vật gửi kèm yêu cầu dịch. src: câu gốc mới nhất, đã có người nói. */
 export function castArgs(s: Series | undefined, plan: Plan, src: Cue[]) {
   const byId = new Map(src.map((c) => [c.id, c]));
-  return { secs: plan.secs, ...(s ? { cast: castText(s), taste: s.taste, say: plan.cueOf.map((c) => { const q = c && byId.get(c.id), y = sayOf(s, q); return y ? { ...y, ...(q!.joke ? { joke: q!.joke } : {}) } : null; }) } : {}) };
+  return { secs: plan.secs, gaps: plan.gaps, ...(s ? { cast: castText(s), taste: s.taste, say: plan.cueOf.map((c) => { const q = c && byId.get(c.id), y = sayOf(s, q); return y ? { ...y, ...(q!.joke ? { joke: q!.joke } : {}) } : null; }) } : {}) };
 }
 export const stamp = (s: Series | undefined, src: Cue[], covered: Set<string>) => (s ? src.map((c) => (covered.has(c.id) ? { ...c, said: signOf(s, c) } : c)) : src);
 

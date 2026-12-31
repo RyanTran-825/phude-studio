@@ -133,7 +133,7 @@ handle('setKey', async (k: string) => {
   if (!safeStorage.isEncryptionAvailable()) throw new Error('Máy này không mã hóa được key nên không lưu.');
   await fs.writeFile(keyFile(), safeStorage.encryptString(k));
 });
-handle('translate', (req: TranslateReq) => job('translate', async (s) => translate(req, await readKey(), s, (at, t) => send('translated', at, t), (text, p) => send('progress', 'translate', text, p))));
+handle('translate', (req: TranslateReq) => job('translate', async (s) => translate(req, await readKey(), s, (at, t, rough) => send('translated', at, t, rough), (text, p) => send('progress', 'translate', text, p))));
 /** as: công việc đang chạy ở giao diện (dịch, hoặc chỉ nhận diện), để tiến độ và nút Dừng đi đúng chỗ. */
 handle('scanCast', (as: 'cast' | 'translate', r: CastReq) => job(as, async (s) => {
   const tmp = await fs.mkdtemp(path.join(app.getPath('temp'), 'phude-xem-'));
@@ -287,7 +287,7 @@ else {
   app.setAppUserModelId('com.ryantran.phudestudio');
   app.whenReady().then(() => {
     protocol.handle('media', serve);
-    session.defaultSession.setPermissionRequestHandler((_w, p, cb) => cb(['local-fonts', 'notifications'].includes(p as string)));
+    session.defaultSession.setPermissionRequestHandler((_w, p, cb) => cb(['local-fonts', 'notifications', 'fullscreen'].includes(p as string)));
     session.defaultSession.setPermissionCheckHandler((_w, p) => ['local-fonts', 'notifications'].includes(p as string));
     create();
     cleanup();
