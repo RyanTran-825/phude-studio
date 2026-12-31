@@ -6,10 +6,11 @@ const D = path.resolve(process.argv[2]), user = path.join(D, 'user-asr');
 const app = await _electron.launch({ args: ['.', '--no-sandbox', `--user-data-dir=${user}`], env: { ...process.env, NODE_USE_ENV_PROXY: '1' } });
 const page = await app.firstWindow(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.setViewportSize({ width: 1440, height: 860 });
+const menu = async (n) => { await page.getByRole('button', { name: 'Mở', exact: true }).click(); await page.locator('[role=menuitem]').filter({ has: page.getByText(n, { exact: true }) }).click(); };
 await app.evaluate(({ dialog }) => { dialog.showMessageBoxSync = () => 1; });
 const shot = (n) => page.screenshot({ path: path.join(D, `asr-${n}.png`) });
 const log = (...a) => console.log(new Date().toISOString().slice(14, 19), ...a);
-const video = async (f) => { await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, path.join(D, f)); await page.getByRole('button', { name: 'Mở video' }).first().click(); await page.waitForFunction((n) => document.querySelector('.name').textContent.includes(n), f.replace(/\.\w+$/, '')); await page.waitForTimeout(1500); };
+const video = async (f) => { await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }); }, path.join(D, f)); await menu('Video'); await page.waitForFunction((n) => document.querySelector('.name').textContent.includes(n), f.replace(/\.\w+$/, '')); await page.waitForTimeout(1500); };
 await video('phim.mp4'); await page.getByRole('button', { name: 'Chưa có phụ đề, tạo từ âm thanh' }).click(); await shot('truoc');
 const btn = page.locator('.side .primary').first(); log(await btn.innerText());
 if (/Tải/.test(await btn.innerText())) {

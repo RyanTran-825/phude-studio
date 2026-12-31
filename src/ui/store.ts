@@ -11,7 +11,7 @@ import { locate } from '../core/sync';
 /** Đồng hồ phát nằm ngoài React để không vẽ lại cả giao diện 60 lần mỗi giây. */
 export const clock = {
   t: 0, playing: false,
-  seek: (_ms: number) => {}, toggle: () => {}, playRange: (_a: number, _b: number) => {},
+  seek: (_ms: number) => {}, toggle: () => {}, playRange: (_a: number, _b: number) => {}, fullscreen: () => {},
   listeners: new Set<() => void>(),
   set(t: number) { this.t = t; this.listeners.forEach((f) => f()); },
 };
@@ -30,6 +30,8 @@ interface State extends Project {
   energy: Float32Array | null;
   sel: { track: Track; id: string } | null;
   tab: Tab;
+  /** Phóng to khung video: tạm ẩn danh sách và bảng chỉnh */
+  wide: boolean;
   clips: Record<string, DubClip>;
   busy: Record<string, Busy>;
   done: Record<string, Done>;
@@ -41,7 +43,7 @@ interface State extends Project {
 }
 
 export const useApp = create<State>(() => ({
-  ...emptyProject(), file: null, video: null, playSrc: null, peaks: null, energy: null, sel: null, tab: 'cue',
+  ...emptyProject(), file: null, video: null, playSrc: null, peaks: null, energy: null, sel: null, tab: 'cue', wide: false,
   clips: {}, busy: {}, done: {}, toasts: [], ask: null, exporting: false, dirty: false, canUndo: false, canRedo: false,
 }));
 export const get = useApp.getState;
@@ -305,7 +307,7 @@ export function patchCue(track: Track, id: string, p: Partial<DstCue>, key = '')
   const s = get();
   if (track === 'dst') {
     const timed = p.start != null || p.end != null;
-    edit({ dst: s.dst.map((c) => (c.id === id ? { ...c, ...(timed ? { locked: true } : {}), ...(p.text != null ? { mine: true } : {}), ...p } : c)) }, key);
+    edit({ dst: s.dst.map((c) => (c.id === id ? { ...c, ...(timed ? { locked: true } : {}), ...(p.text != null ? { mine: true, rough: undefined } : {}), ...p } : c)) }, key);
     return;
   }
   const before = new Map(s.src.map((c) => [c.id, c]));

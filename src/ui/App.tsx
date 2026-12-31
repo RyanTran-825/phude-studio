@@ -5,7 +5,7 @@ import { loadSeries, useCast } from './cast';
 import { useEffect, useRef } from 'react';
 import { clock, dismiss, edit, get, offerRecovery, openProject, openSource, openTranslation, openVideo, patchCue, projectName, redo, removeCue, saveProject, set, Tab, undo, useApp } from './store';
 import { splitDst } from '../core/fit';
-import { Icon } from './bits';
+import { Icon, Menu } from './bits';
 import { DinoBrand } from './Dino';
 import { JobStrip } from './Jobs';
 import { Player } from './Player';
@@ -67,6 +67,7 @@ function keys(e: KeyboardEvent) {
     arrowleft: () => clock.seek(clock.t - (e.shiftKey ? 5000 : 1000)), arrowright: () => clock.seek(clock.t + (e.shiftKey ? 5000 : 1000)),
     '[': () => { if (cue && clock.t < cue.end - 50) patchCue(sel!.track, cue.id, { start: Math.round(clock.t) }); },
     ']': () => { if (cue && clock.t > cue.start + 50) patchCue(sel!.track, cue.id, { end: Math.round(clock.t) }); },
+    f: () => clock.fullscreen(), t: () => { if (s.video) set({ wide: !s.wide }); }, escape: () => { if (s.wide) set({ wide: false }); },
     s: () => { if (cue && sel!.track === 'dst') edit({ dst: splitDst(s.dst, cue.id) }); },
     delete: () => { if (cue) removeCue(sel!.track, cue.id); },
   };
@@ -78,7 +79,7 @@ function keys(e: KeyboardEvent) {
 export function App() {
   const batch = useBatch((s) => s.open), cast = useCast((s) => s.open);
   const tab = useApp((s) => s.tab), toasts = useApp((s) => s.toasts), exporting = useApp((s) => s.exporting);
-  const canUndo = useApp((s) => s.canUndo), canRedo = useApp((s) => s.canRedo), video = useApp((s) => s.video), dirty = useApp((s) => s.dirty);
+  const canUndo = useApp((s) => s.canUndo), canRedo = useApp((s) => s.canRedo), wide = useApp((s) => s.wide), video = useApp((s) => s.video), dirty = useApp((s) => s.dirty);
   useApp((s) => s.file);
   useEffect(() => {
     const over = (e: DragEvent) => e.preventDefault();
@@ -91,13 +92,15 @@ export function App() {
     <div className="app">
       <header className="top">
         <DinoBrand />
-        <button onClick={() => openVideo()}>Mở video</button>
-        <button className="tint-src" title="Chọn được nhiều file cùng lúc nếu phụ đề chia phần" onClick={() => openSource()}>Phụ đề gốc</button>
-        <button className="tint-dst" title="Chọn được nhiều file cùng lúc nếu bản dịch chia phần" onClick={() => openTranslation()}>Bản dịch</button>
-        <i className="bar" />
-        <button onClick={() => openProject()}>Mở dự án</button>
+        <Menu label="Mở" items={[
+          ['Video', 'MP4, MKV, AVI và hầu hết định dạng khác', () => openVideo()],
+          ['Phụ đề gốc', 'SRT, VTT, ASS. Chia nhiều phần thì chọn hết cùng lúc', () => openSource()],
+          ['Bản dịch', 'Phụ đề đã dịch sẵn, hoặc file chữ mỗi dòng một câu', () => openTranslation()],
+          null,
+          ['Dự án đã lưu', 'File .phude (Ctrl + O)', () => openProject()],
+          ['Cả thư mục', 'Nghe, dịch và lưu phụ đề lần lượt cho mọi video', () => useBatch.setState({ open: true })],
+        ]} />
         <button onClick={() => saveProject()} title="Ctrl + S">Lưu dự án</button>
-        <button title="Nghe, dịch và lưu phụ đề lần lượt cho mọi video trong một thư mục" onClick={() => useBatch.setState({ open: true })}>Cả thư mục</button>
         <button title="Nhân vật và cách xưng hô, dùng chung cho mọi tập" onClick={() => openCast()}>Nhân vật</button>
         <button className="icon" title="Hoàn tác (Ctrl + Z)" disabled={!canUndo} onClick={undo}><Icon n="undo" /></button>
         <button className="icon" title="Làm lại (Ctrl + Y)" disabled={!canRedo} onClick={redo}><Icon n="redo" /></button>
@@ -105,7 +108,7 @@ export function App() {
         <button className="primary" disabled={!video} title="Ctrl + E" onClick={() => set({ exporting: true })}>Xuất video</button>
       </header>
       <JobStrip />
-      <main>
+      <main className={wide ? 'wide' : ''}>
         <CueList />
         <Player />
         <aside className="side">

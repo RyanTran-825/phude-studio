@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { clock, endGesture, get, makeProxy, openVideo, setStyle, useApp } from './store';
+import { clock, endGesture, get, makeProxy, openVideo, set, setStyle, useApp } from './store';
 import { blocksAt, Box, drawBlocks, fontOf } from '../core/draw';
 import { duckGain, dubUnits, scheduleDub } from '../core/dub';
 import { formatTime } from '../core/srt';
@@ -12,6 +12,32 @@ export const useSlots = () => {
   return useMemo(() => scheduleDub(dubUnits(src, dst, dub), clips, dub), [src, dst, dub, clips]);
 };
 
+const short = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}`; };
+/** Thanh tua cả phim: bấm hoặc kéo để tới chỗ bất kỳ, rê chuột để xem giờ và câu thoại ở đó. */
+function SeekBar({ duration }: { duration: number }) {
+  const bar = useRef<HTMLDivElement>(null), fill = useRef<HTMLElement>(null), held = useRef(false);
+  const [tip, setTip] = useState<{ x: number; t: number; text: string } | null>(null);
+  useEffect(() => {
+    const f = () => { const p = duration ? Math.min(1, clock.t / duration) : 0; fill.current?.style.setProperty('--p', String(p)); bar.current?.setAttribute('aria-valuenow', String(Math.round(clock.t / 1000))); bar.current?.setAttribute('aria-valuetext', short(clock.t)); };
+    f(); clock.listeners.add(f);
+    return () => { clock.listeners.delete(f); };
+  }, [duration]);
+  const at = (e: React.PointerEvent) => { const r = bar.current!.getBoundingClientRect(), x = Math.max(0, Math.min(r.width, e.clientX - r.left)); return { x, w: r.width, t: (x / r.width) * duration }; };
+  const show = (e: React.PointerEvent) => {
+    const { x, w, t } = at(e), s = get(), hit = (l: { start: number; end: number; text: string }[]) => l.find((c) => c.start <= t && c.end > t)?.text.replace(/\n/g, ' ');
+    setTip({ x: Math.max(70, Math.min(w - 70, x)), t, text: (hit(s.dst) ?? hit(s.src) ?? '').slice(0, 60) });
+    if (held.current) clock.seek(t);
+  };
+  return (
+    <div className="seek" ref={bar} role="slider" tabIndex={duration ? 0 : -1} aria-label="Tua video" aria-valuemin={0} aria-valuemax={Math.round(duration / 1000)} aria-disabled={!duration}
+      onPointerDown={(e) => { if (!duration || e.button) return; held.current = true; e.currentTarget.setPointerCapture(e.pointerId); show(e); }}
+      onPointerMove={(e) => duration && show(e)} onPointerUp={() => { held.current = false; }} onPointerCancel={() => { held.current = false; }} onPointerLeave={() => { if (!held.current) setTip(null); }}>
+      <i ref={fill} />
+      {tip && <span className="seek-tip" style={{ left: tip.x }}><b>{short(tip.t)}</b>{tip.text && ` ${tip.text}`}</span>}
+    </div>
+  );
+}
+
 export function Player() {
   const video = useApp((s) => s.video), playSrc = useApp((s) => s.playSrc);
   const src = useApp((s) => s.src), dst = useApp((s) => s.dst), style = useApp((s) => s.style), fit = useApp((s) => s.fit), dub = useApp((s) => s.dub);
@@ -20,6 +46,8 @@ export function Player() {
   const label = useRef<HTMLSpanElement>(null);
   const box = useRef<Box | null>(null);
   const stopAt = useRef<number | null>(null);
+  const root = useRef<HTMLElement>(null), wide = useApp((s) => s.wide);
+  const [full, setFull] = useState(false), [idle, setIdle] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [vol, setVol] = useState(1);
@@ -119,7 +147,26 @@ export function Player() {
     return () => { clock.listeners.delete(f); };
   }, []);
 
+  useEffect(() => {
+    clock.fullscreen = () => { if (document.fullscreenElement) document.exitFullscreen(); else if (get().video) root.current?.requestFullscreen().catch(() => {}); };
+    const f = () => setFull(document.fullscreenElement === root.current);
+    document.addEventListener('fullscreenchange', f);
+    return () => document.removeEventListener('fullscreenchange', f);
+  }, []);
+  // Toàn màn hình: để yên chuột 2,5 giây khi đang phát thì ẩn thanh điều khiển
+  useEffect(() => {
+    setIdle(false);
+    if (!full || !playing) return;
+    let id = 0;
+    const wake = () => { setIdle(false); clearTimeout(id); id = window.setTimeout(() => setIdle(true), 2500); };
+    wake(); addEventListener('pointermove', wake); addEventListener('pointerdown', wake);
+    return () => { clearTimeout(id); removeEventListener('pointermove', wake); removeEventListener('pointerdown', wake); };
+  }, [full, playing]);
+  const setVolume = (v: number) => { setVol(v); if (vid.current) vid.current.volume = v; };
+  const loud = useRef(1);
+
   const drag = (e: React.PointerEvent) => {
+    if (e.button) return;
     const b = box.current, r = canvas.current!.getBoundingClientRect();
     const px = e.clientX - r.left, py = e.clientY - r.top;
     if (!b || px < b.x || px > b.x + b.w || py < b.y || py > b.y + b.h) return clock.toggle();
@@ -138,7 +185,7 @@ export function Player() {
   };
 
   return (
-    <section className="player">
+    <section className={`player${full ? ' full' : ''}${idle ? ' idle' : ''}`} ref={root}>
       <div className="stage" ref={stage}>
         {!video && (
           <div className="empty">
@@ -153,7 +200,7 @@ export function Player() {
             onSeeked={(e) => { if (e.currentTarget.paused) paint.current(); }}
             onLoadedMetadata={(e) => { e.currentTarget.currentTime = clock.t / 1000; if (!e.currentTarget.videoWidth) makeProxy(); }}
             onError={() => { if (get().playSrc) makeProxy(); }} />
-          <canvas ref={canvas} style={{ width: size.w, height: size.h }} onPointerDown={drag}
+          <canvas ref={canvas} style={{ width: size.w, height: size.h }} onPointerDown={drag} onDoubleClick={() => clock.fullscreen()}
             onPointerMove={(e) => {
               const b = box.current, r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
               e.currentTarget.style.cursor = b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h ? 'move' : 'default';
@@ -161,16 +208,25 @@ export function Player() {
           {guide && <i className="guide" />}
         </div>
       </div>
-      <div className="transport">
-        <button className="icon" title="Lùi 1 khung hình (,)" disabled={!video} onClick={() => clock.seek(clock.t - 1000 / (video?.fps || 25))}><Icon n="prev" /></button>
-        <button className="icon play" title="Phát / dừng (Space)" aria-label={playing ? 'Dừng' : 'Phát'} disabled={!video} onClick={() => clock.toggle()}><Icon n={playing ? 'pause' : 'play'} /></button>
-        <button className="icon" title="Tới 1 khung hình (.)" disabled={!video} onClick={() => clock.seek(clock.t + 1000 / (video?.fps || 25))}><Icon n="next" /></button>
-        <span className="time" ref={label} /><span className="muted time">{video ? formatTime(video.duration, '.') : ''}</span>
-        <span className="grow" />
-        <label className="inline">Tốc độ
-          <select value={speed} onChange={(e) => setSpeed(+e.target.value)}>{[0.5, 0.75, 1, 1.25, 1.5, 2].map((x) => <option key={x} value={x}>{x}x</option>)}</select>
-        </label>
-        <label className="inline">Âm lượng <input type="range" min={0} max={1} step={0.05} value={vol} onChange={(e) => { setVol(+e.target.value); if (vid.current) vid.current.volume = +e.target.value; }} /></label>
+      <div className="controls">
+        <SeekBar duration={video?.duration ?? 0} />
+        <div className="transport">
+          <span className="when"><span className="time" ref={label} /><span className="muted time">{video ? formatTime(video.duration, '.') : ''}</span></span>
+          <span className="keys">
+            <button className="icon" title="Lùi 5 giây (Shift + mũi tên trái)" aria-label="Lùi 5 giây" disabled={!video} onClick={() => clock.seek(clock.t - 5000)}><Icon n="back5" /></button>
+            <button className="icon" title="Lùi 1 khung hình (phím ,)" aria-label="Lùi 1 khung hình" disabled={!video} onClick={() => clock.seek(clock.t - 1000 / (video?.fps || 25))}><Icon n="prev" /></button>
+            <button className="icon play" title="Phát / dừng (Space)" aria-label={playing ? 'Dừng' : 'Phát'} disabled={!video} onClick={() => clock.toggle()}><Icon n={playing ? 'pause' : 'play'} /></button>
+            <button className="icon" title="Tới 1 khung hình (phím .)" aria-label="Tới 1 khung hình" disabled={!video} onClick={() => clock.seek(clock.t + 1000 / (video?.fps || 25))}><Icon n="next" /></button>
+            <button className="icon" title="Tới 5 giây (Shift + mũi tên phải)" aria-label="Tới 5 giây" disabled={!video} onClick={() => clock.seek(clock.t + 5000)}><Icon n="fwd5" /></button>
+          </span>
+          <span className="extras">
+            <select aria-label="Tốc độ phát" title="Tốc độ phát" value={speed} onChange={(e) => setSpeed(+e.target.value)}>{[0.5, 0.75, 1, 1.25, 1.5, 2].map((x) => <option key={x} value={x}>{x}x</option>)}</select>
+            <button className="icon" title={vol ? 'Tắt tiếng' : 'Bật tiếng'} aria-label={vol ? 'Tắt tiếng' : 'Bật tiếng'} onClick={() => { if (vol) { loud.current = vol; setVolume(0); } else setVolume(loud.current); }}><Icon n={vol ? 'sound' : 'mute'} /></button>
+            <input type="range" aria-label="Âm lượng" title="Âm lượng" min={0} max={1} step={0.05} value={vol} onChange={(e) => setVolume(+e.target.value)} />
+            {!full && <button className="icon" aria-pressed={wide} title={wide ? 'Hiện lại danh sách và bảng chỉnh (T)' : 'Phóng to khung video, tạm ẩn hai bên (T)'} aria-label={wide ? 'Thu khung video' : 'Phóng to khung video'} disabled={!video} onClick={() => set({ wide: !wide })}><Icon n="wide" /></button>}
+            <button className="icon" title={full ? 'Thoát toàn màn hình (Esc)' : 'Toàn màn hình (F, hoặc bấm đúp vào video)'} aria-label={full ? 'Thoát toàn màn hình' : 'Toàn màn hình'} disabled={!video} onClick={() => clock.fullscreen()}><Icon n={full ? 'small' : 'full'} /></button>
+          </span>
+        </div>
       </div>
     </section>
   );

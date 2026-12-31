@@ -14,22 +14,31 @@ export function planTranslation(src: Cue[], targets: Cue[]) {
   });
   const parts = units.map(() => [] as string[]), left = units.map(() => 0);
   jobs.forEach((j) => left[j.i]++);
+  const raw = new Set<number>(), broken = new Set<number>();
   const plan = {
     lines: jobs.map((j) => j.text),
     /** Câu gốc của từng dòng; dòng thuộc câu có hai người nói thì để trống */
     cueOf: jobs.map((j) => (isDialogue(units[j.i][0].text) ? undefined : units[j.i][0])),
     /** Các câu gốc và số giây hiện trên màn hình của từng dòng */
     secs: jobs.map((j) => { const u = units[j.i], n = jobs.filter((x) => x.i === j.i).length; return (u[u.length - 1].end - u[0].start) / 1000 / n; }), total: units.reduce((n, u) => n + u.length, 0),
+    /** Số giây lặng ngay trước từng dòng, để biết chỗ chuyển cảnh */
+    gaps: jobs.map((j, k) => (j.i && jobs[k - 1].i !== j.i ? Math.max(0, units[j.i][0].start - units[j.i - 1][units[j.i - 1].length - 1].end) / 1000 : 0)),
+    /** Các câu gốc của từng dòng */
+    unitOf: jobs.map((j) => units[j.i]),
     ready: [] as DstCue[], covered: new Set<string>(), empty: 0,
-    take(at: number, t: string[]) {
+    /** true: câu nào thiếu một dòng thì bỏ qua cả câu, giữ bản cũ */
+    whole: false,
+    /** rough: những dòng mới là bản nháp */
+    take(at: number, t: string[], rough: boolean[] = []) {
       t.forEach((text, k) => {
         const j = jobs[at + k];
         if (!j) return;
-        if (text) parts[j.i].push(text);
+        if (text) parts[j.i].push(text); else if (plan.whole) broken.add(j.i);
+        if (rough[k]) raw.add(j.i);
         if (--left[j.i]) return;
         const u = units[j.i];
-        if (!parts[j.i].length) { plan.empty += u.length; return; }
-        plan.ready.push({ id: newId(), start: u[0].start, end: u[u.length - 1].end, text: parts[j.i].join('\n'), srcIds: u.map((c) => c.id) });
+        if (!parts[j.i].length || broken.has(j.i)) { plan.empty += u.length; return; }
+        plan.ready.push({ id: newId(), start: u[0].start, end: u[u.length - 1].end, text: parts[j.i].join('\n'), srcIds: u.map((c) => c.id), ...(raw.has(j.i) ? { rough: true } : {}) });
         u.forEach((c) => plan.covered.add(c.id));
       });
     },
@@ -58,4 +67,25 @@ export function untranslated(src: Cue[], dst: DstCue[], to = ''): Cue[] {
     ids.forEach((id) => has.add(id));
   }
   return src.filter((c) => !has.has(c.id));
+}
+/** Câu gốc mà bản dịch còn nợ lượt trau chuốt. Câu người dùng đã tự sửa thì không tính. */
+export function roughCues(src: Cue[], dst: DstCue[]): Cue[] {
+  const mine = new Set(dst.filter((d) => d.mine).flatMap((d) => d.srcIds)), ids = new Set(dst.filter((d) => d.rough).flatMap((d) => d.srcIds).filter((id) => !mine.has(id)));
+  return src.filter((c) => ids.has(c.id));
+}
+/** Gom đúng các câu còn nợ trau chuốt, kèm vài câu hai bên đã xong để AI hiểu mạch thoại (keep: chỉ đọc, không sửa). */
+export function planPolish(src: Cue[], dst: DstCue[], around = 3) {
+  const owe = new Set(roughCues(src, dst).map((c) => c.id)), units = sentences(src), need = units.map((u) => u.some((c) => owe.has(c.id)));
+  const near = units.filter((_, i) => need.slice(Math.max(0, i - around), i + around + 1).some(Boolean)).flat();
+  const plan = planTranslation(src, near);
+  plan.whole = true;
+  const drafts: string[] = [], keep: boolean[] = [];
+  plan.unitOf.forEach((u, k) => {
+    const ids = new Set(u.map((c) => c.id)), mine = dst.filter((d) => d.srcIds.some((id) => ids.has(id))).map((d) => d.text);
+    const first = plan.unitOf.indexOf(u), n = plan.unitOf.filter((x) => x === u).length, lines = mine.join('\n').split('\n').map((t) => t.trim()).filter(Boolean);
+    // Câu hai người nói mà bản nháp không còn đúng số dòng: để trống cho AI dịch lại từ gốc
+    drafts.push(n === 1 ? lines.join(' ') : lines.length === n ? lines[k - first] : '');
+    keep.push(!u.some((c) => owe.has(c.id)));
+  });
+  return { plan, drafts, keep, count: owe.size };
 }

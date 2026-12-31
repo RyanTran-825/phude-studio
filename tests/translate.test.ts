@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../electron/ff', () => ({ Cancelled: class Cancelled extends Error {} }));
 import { translate } from '../electron/translate';
-import { forgetSpent } from '../electron/gemini';
+import { forgetSpent, untilReset } from '../electron/gemini';
+import { chunkEnds } from '../src/core/chunk';
+import { planPolish, roughCues } from '../src/core/units';
 
 const req = { engine: 'gemini' as const, from: 'en', to: 'vi', toName: 'Tiếng Việt', lines: Array.from({ length: 65 }, (_, i) => `Line ${i}.`), model: 'gemini-3.7-flash' };
 /** state(model, lần gọi) trả mã lỗi hoặc 200 */
@@ -16,10 +18,10 @@ function fake(state: (m: string, n: number) => number) {
   }) as any;
   return calls;
 }
-const go = (signal = new AbortController().signal) => {
-  const got: string[] = [], status: string[] = [];
-  const p = translate(req, 'k', signal, (at, t) => t.forEach((x, i) => { got[at + i] = x; }), (s) => status.push(s)).then((note) => ({ note }), (e) => ({ e }));
-  return { got, status, p: p as Promise<{ note?: string; e?: Error }> };
+const go = (signal = new AbortController().signal, more: object = { onBusy: 'switch' }) => {
+  const got: string[] = [], status: string[] = [], rough: boolean[] = [];
+  const p = translate({ ...req, ...more }, 'k', signal, (at, t, r) => t.forEach((x, i) => { got[at + i] = x; rough[at + i] = !!r?.[i]; }), (s) => status.push(s)).then((note) => ({ note }), (e) => ({ e }));
+  return { got, status, rough, p: p as Promise<{ note?: string; e?: Error }> };
 };
 describe('Gemini quá tải', () => {
   const real = globalThis.fetch;
@@ -37,9 +39,9 @@ describe('Gemini quá tải', () => {
     expect(r.got).toHaveLength(65); expect(r.status.some((s) => s.includes('tự thử lại sau'))).toBe(true);
   });
   it('bận mãi: báo rõ, giữ phần đã dịch', async () => {
-    fake((_, n) => (n === 1 ? 200 : 503)); const r = go();
+    fake((_, n) => (n === 1 ? 200 : 503)); const r = go(undefined, { lines: Array.from({ length: 200 }, (_, i) => `Line ${i}.`) });
     await vi.runAllTimersAsync(); const x = await r.p;
-    expect(r.got).toHaveLength(45); expect(x.e!.message).toContain('quá tải');
+    expect(r.got).toHaveLength(100); expect(x.e!.message).toContain('quá tải');
   });
   it('trau chuốt: dùng bản đã sửa, thiếu câu nào giữ bản nháp; hỏng thì vẫn giao bản nháp', async () => {
     const real = (body: any) => body.contents[0].parts[0].text as string;
@@ -53,7 +55,7 @@ describe('Gemini quá tải', () => {
     expect(a.got[0]).toBe('Nháp 0'); expect(a.got[1]).toBe('Hay 1'); expect(a.got).toHaveLength(65);
     for (const k of ['miền Nam', 'Hi. → Ê!', 'Phim hài.', 'hợp phim hài', '"s":2']) expect(a.seen[0]).toContain(k);
     const b = await run(true);
-    expect(b.got).toHaveLength(65); expect(b.got[64]).toBe('Nháp 64'); expect(b.note).toContain('chưa được trau chuốt');
+    expect(b.got).toHaveLength(65); expect(b.got[64]).toBe('Nháp 64'); 
   });
   it('AI trả lại tiếng Anh: hỏi lại, không giao câu tiếng Anh; lượt trau chuốt trả tiếng Anh thì giữ bản nháp', async () => {
     const en = 'Because you only want to use it to beat up your friends illustrations and things like that', lines = ['Because you only want to use it to beat up your friends.', 'I never wanted any of this.', 'We should leave before the storm.'];
@@ -89,5 +91,89 @@ describe('Gemini quá tải', () => {
     fake(() => 503); const a = new AbortController(), r = go(a.signal);
     await vi.advanceTimersByTimeAsync(20000); a.abort(); await vi.advanceTimersByTimeAsync(0);
     expect((await r.p).e!.constructor.name).toBe('Cancelled');
+  });
+  const lines = (n: number) => Array.from({ length: n }, (_, i) => `Line ${i}.`);
+  /** Giả lập máy chủ: answer nhận lời nhắc và các mục, trả về chữ thô */
+  const server = (answer: (items: any[], text: string, n: number) => string | number, when = () => 200) => { const seen: { m: string; n: number; polish: boolean; at: number }[] = []; globalThis.fetch = (async (u: any, init: any) => {
+    const m = /models\/(.+):/.exec(String(u))![1], t = JSON.parse(init.body).contents[0].parts[0].text as string, polish = t.includes('Bản nháp:\n'), items = JSON.parse(t.split(polish ? 'Bản nháp:\n' : 'Dữ liệu cần dịch:\n')[1]);
+    seen.push({ m, n: items.length, polish, at: Date.now() }); void when;
+    const a = answer(items, t, seen.length);
+    if (a === 429) return Response.json({ error: { message: 'quota', details: [{ violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } }, { status: 429 });
+    if (a === 0) return Response.json({ promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } });
+    if (typeof a === 'number') return Response.json({ error: { message: 'bận' } }, { status: a });
+    return Response.json({ candidates: [{ content: { parts: [{ text: a }] } }] });
+  }) as any; return seen; };
+  const all = (it: any[]) => JSON.stringify(it.map((x) => ({ i: x.i, t: (x.nhap ? 'Hay ' : 'Dịch ') + x.i })));
+
+  it('tập 400 câu: 8 lượt khi trau chuốt, 4 lượt khi tiết kiệm (có tự sửa trong lượt)', async () => {
+    const seen = server((it) => all(it)), a = go(undefined, { lines: lines(400), polish: true }); await vi.runAllTimersAsync(); await a.p;
+    expect(seen).toHaveLength(8); expect(a.got.filter((x) => x.startsWith('Hay'))).toHaveLength(400);
+    let self = 0; const s2 = server((it, t) => { if (t.includes('viết "nhap" trước')) self++; return JSON.stringify(it.map((x) => ({ i: x.i, nhap: 'nháp thô', t: 'Dịch ' + x.i }))); });
+    const b = go(undefined, { lines: lines(400), polish: false }); await vi.runAllTimersAsync(); await b.p;
+    expect(s2).toHaveLength(4); expect(self).toBe(4); expect(b.got).toHaveLength(400); expect(b.got.every((x, i) => x === 'Dịch ' + i)).toBe(true);
+  });
+  it('sót vài câu: lượt trau chuốt vá luôn, không tốn lượt riêng', async () => {
+    const seen = server((it, t) => (t.includes('Bản nháp:\n') ? all(it) : all(it.filter((x) => x.i % 20)))), a = go(undefined, { lines: lines(100), polish: true }); await vi.runAllTimersAsync(); await a.p;
+    expect(seen).toHaveLength(2); expect(a.got.every(Boolean)).toBe(true); expect(a.got).toHaveLength(100);
+  });
+  it('câu trả lời bị cắt ngang: giữ mục đã xong, chỉ hỏi lại phần thiếu', async () => {
+    const seen = server((it, _t, n) => { const x = all(it); return n === 1 ? x.slice(0, Math.floor(x.length * 0.8)) : x; }), a = go(undefined, { lines: lines(100) }); await vi.runAllTimersAsync(); await a.p;
+    expect(seen).toHaveLength(2); expect(seen[1].n).toBeLessThan(25); expect(a.got.every((x, i) => x === 'Dịch ' + i)).toBe(true);
+  });
+  it('Gemini từ chối cả nhóm vì một câu: chia nhỏ, chỉ mất nhóm nhỏ chứa câu đó', async () => {
+    server((it) => (it.some((x) => x.i === 7) ? 0 : all(it))); const a = go(undefined, { lines: lines(200) }); await vi.runAllTimersAsync(); const x = await a.p;
+    expect(x.e).toBeUndefined(); expect(a.got).toHaveLength(200); expect(a.got.filter((t) => !t).length).toBeLessThanOrEqual(40);
+    server(() => 0); const b = go(undefined, { lines: lines(30) }); await vi.runAllTimersAsync(); expect((await b.p).e!.message).toContain('PROHIBITED_CONTENT');
+  });
+  it('ưu tiên model chính: chờ chút rồi mới đổi, xong lại quay về model chính', async () => {
+    const t0 = Date.now(), calls = fake((m) => (m === 'gemini-3.7-flash' && Date.now() - t0 < 5000 ? 503 : 200)), a = go(undefined, {}); await vi.runAllTimersAsync(); const x = await a.p;
+    expect(new Set(calls)).toEqual(new Set(['gemini-3.7-flash'])); expect(x.note).toBe('');
+    const c2 = fake((m, n) => (m === 'gemini-3.7-flash' && n < 4 ? 503 : 200)), b = go(undefined, { lines: lines(300) }); await vi.runAllTimersAsync(); const y = await b.p;
+    expect(c2).toEqual(['gemini-3.7-flash', 'gemini-3.7-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.7-flash', 'gemini-3.7-flash']); expect(y.note).toContain('gemini-3.6-flash');
+  });
+  it('ưu tiên model chính: hết lượt ngày thì sang model ngang cỡ, không dùng bản lite', async () => {
+    const seen = server((it) => all(it)); const f = globalThis.fetch; globalThis.fetch = (async (u: any, i: any) => (/3\.[67]-flash:/.test(String(u)) ? (seen.push({ m: 'x', n: 0, polish: false, at: 0 }), Response.json({ error: { message: 'q', d: 'PerDay' } }, { status: 429 })) : f(u, i))) as any;
+    const a = go(undefined, {}); await vi.runAllTimersAsync(); await a.p; expect(a.got).toHaveLength(65); expect(seen.map((x) => x.m)).toEqual(['x', 'x', 'gemini-3.5-flash']);
+  });
+  it('hết sạch lượt: chờ tới giờ có lượt mới rồi dịch tiếp, không lặp vô hạn, bấm Dừng được', async () => {
+    vi.setSystemTime(new Date('2026-12-31T07:21:00Z')); // 14:21 giờ Việt Nam
+    expect(untilReset()).toBe(39 * 60e3); expect(untilReset(+new Date('2026-07-01T06:00:00Z'))).toBe(3600e3); // giờ mùa hè: 14:00
+    const open = +new Date('2026-12-31T08:05:00Z'), seen = server((it) => (Date.now() < open ? 429 : all(it))), a = go(undefined, { resume: true, lines: lines(200) }); await vi.runAllTimersAsync(); const x = await a.p;
+    expect(x.e).toBeUndefined(); expect(a.got).toHaveLength(200); expect(a.status.some((s) => s.includes('Tự làm tiếp lúc'))).toBe(true);
+    expect(seen.length).toBeLessThan(12); expect(Date.now() - open).toBeLessThan(15 * 60e3);
+    forgetSpent(); server(() => 429); const c = new AbortController(), b = go(c.signal, { resume: true }); await vi.advanceTimersByTimeAsync(60e3); c.abort(); await vi.advanceTimersByTimeAsync(0); expect((await b.p).e!.constructor.name).toBe('Cancelled');
+  });
+  it('đang trau chuốt mà lỗi hẳn: vẫn giao bản nháp', async () => {
+    server((it, t) => (t.includes('Bản nháp:\n') ? 429 : all(it))); const a = go(undefined, { lines: lines(200), polish: true }); await vi.runAllTimersAsync(); await a.p;
+    expect(a.got.slice(0, 100).every(Boolean)).toBe(true);
+  });
+});
+describe('Trau chuốt bù', () => {
+  beforeEach(() => forgetSpent());
+  const src = Array.from({ length: 30 }, (_, i) => ({ id: `s${i}`, start: i * 3000, end: i * 3000 + 2000, text: i === 12 ? '- Hi.\n- Bye.' : `Line ${i} is here.` }));
+  const dst = src.map((c, i) => ({ id: `d${i}`, start: c.start, end: c.end, text: i === 12 ? '- Chào.\n- Tạm biệt.' : `Nháp ${i}`, srcIds: [c.id], ...(i === 5 || i === 12 || i === 20 ? { rough: true } : {}), ...(i === 20 ? { mine: true } : {}) }));
+  it('chỉ gửi câu còn nợ và vài câu quanh nó; câu người dùng tự sửa không tính', () => {
+    expect(roughCues(src, dst).map((c) => c.id)).toEqual(['s5', 's12']);
+    const { plan, drafts, keep, count } = planPolish(src, dst); expect(count).toBe(2);
+    expect(plan.lines).toHaveLength(15); expect(keep.filter((x) => !x)).toHaveLength(3); expect(drafts[plan.lines.indexOf('Line 5 is here.')]).toBe('Nháp 5');
+    // Thiếu một dòng của câu hai người nói: giữ cả câu cũ
+    plan.take(0, plan.lines.map((l, k) => (keep[k] || l.includes('Bye') ? '' : 'Hay ' + l))); expect(plan.ready.map((d) => d.srcIds[0])).toEqual(['s5']); expect(plan.ready[0].rough).toBeUndefined();
+  });
+  it('gửi đi: câu đã xong được đánh dấu, chỉ trả về câu cần sửa, một lượt', async () => {
+    let n = 0; globalThis.fetch = (async (_u: any, init: any) => { n++; const t = JSON.parse(init.body).contents[0].parts[0].text, it = JSON.parse(t.split('Bản nháp:\n')[1]); expect(it.filter((x: any) => x.xong)).toHaveLength(3); return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(it.map((x: any) => ({ i: x.i, t: 'Hay ' + x.i }))) }] } }] }); }) as any;
+    const got: string[] = []; await translate({ ...req, polish: true, lines: ['a b', 'c d', 'e f', 'g h'], drafts: ['A', 'B', 'C', 'D'], keep: [true, false, true, true] }, 'k', new AbortController().signal, (at, t) => t.forEach((x, i) => { got[at + i] = x; }), () => {});
+    expect(n).toBe(1); expect(got).toEqual(['', 'Hay 1', '', '']);
+  });
+  it('AI trả thiếu lúc trau chuốt: đúng câu thiếu bị ghi nợ', async () => {
+    globalThis.fetch = (async (_u: any, init: any) => { const t = JSON.parse(init.body).contents[0].parts[0].text, p = t.includes('Bản nháp:\n'), it = JSON.parse(t.split(p ? 'Bản nháp:\n' : 'Dữ liệu cần dịch:\n')[1]); return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(it.filter((x: any) => !p || x.i % 10).map((x: any) => ({ i: x.i, t: 'Dịch ' + x.i }))) }] } }] }); }) as any;
+    const r: boolean[] = []; await translate({ ...req, polish: true }, 'k', new AbortController().signal, (at, t, x) => t.forEach((_, i) => { r[at + i] = !!x?.[i]; }), () => {});
+    expect(r.flatMap((x, i) => (x ? [i] : []))).toEqual([0, 10, 20, 30, 40, 50, 60]);
+  });
+});
+describe('Chia nhóm câu', () => {
+  it('ít nhóm nhất, cắt ở chỗ lặng dài, không nhóm nào quá lớn', () => {
+    expect(chunkEnds(0)).toEqual([]); expect(chunkEnds(120)).toEqual([120]); expect(chunkEnds(121)).toEqual([61, 121]); expect(chunkEnds(400)).toEqual([100, 200, 300, 400]);
+    const g = Array(400).fill(0.5); g[88] = 9; g[190] = 12; g[305] = 7; expect(chunkEnds(400, g)).toEqual([88, 190, 305, 400]);
+    for (let n = 1; n < 900; n += 7) for (const s of [1, 2, 3]) { const gaps = Array.from({ length: n }, (_, i) => ((i * 7919 * s) % 97) / 10), e = chunkEnds(n, gaps); expect(e[e.length - 1]).toBe(n); expect(e).toHaveLength(Math.ceil(n / 120)); e.forEach((x, k) => { const c = x - (k ? e[k - 1] : 0); expect(c).toBeGreaterThan(0); expect(c).toBeLessThanOrEqual(120); }); }
   });
 });

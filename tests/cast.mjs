@@ -7,6 +7,7 @@ for (const d of [path.dirname(S), U]) fs.rmSync(d, { recursive: true, force: tru
 for (const n of [1, 2]) { fs.copyFileSync(path.join(D, 'phim.mp4'), path.join(S, `My Show S01E0${n}.mp4`)); fs.copyFileSync(path.join(D, 'goc_lech.srt'), path.join(S, `My Show S01E0${n}.srt`)); }
 const app = await _electron.launch({ args: ['.', '--no-sandbox', `--user-data-dir=${U}`] });
 const page = await app.firstWindow(), errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => m.type() === 'error' && errs.push(m.text())); await page.setViewportSize({ width: 1440, height: 860 });
+const menu = async (n) => { await page.getByRole('button', { name: 'Mở', exact: true }).click(); await page.locator('[role=menuitem]').filter({ has: page.getByText(n, { exact: true }) }).click(); };
 await app.evaluate(({ dialog, safeStorage }) => {
   dialog.showMessageBoxSync = () => 1; safeStorage.isEncryptionAvailable = () => true; safeStorage.encryptString = (s) => Buffer.from(s); safeStorage.decryptString = (b) => b.toString();
   globalThis.sent = []; let scans = 0;
@@ -33,9 +34,9 @@ const pick = (f) => app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = as
 const tab = (n) => page.getByRole('tab', { name: n }).click(), rows = async () => (await page.locator('.row.dst .x').allInnerTexts());
 const done = async (job) => { await page.waitForTimeout(300); await page.locator('.jobcard.ok, .jobcard.bad').first().waitFor({ timeout: 120000 }); return page.locator('.jobcard').last().innerText(); };
 await page.waitForTimeout(800); await page.evaluate(() => window.native.call('setKey', 'k'));
-await pick(path.join(S, 'My Show S01E01.mp4')); await page.getByRole('button', { name: 'Mở video' }).first().click(); await page.waitForTimeout(2500);
-await pick(path.join(S, 'My Show S01E01.srt')); await page.getByRole('button', { name: 'Phụ đề gốc', exact: true }).click(); await page.locator('.row').first().waitFor();
-await tab('Dịch'); await page.getByRole('radio', { name: 'Gemini AI' }).click(); await page.locator('.castbox select').selectOption('+'); await page.waitForTimeout(300);
+await pick(path.join(S, 'My Show S01E01.mp4')); await menu('Video'); await page.waitForTimeout(2500);
+await pick(path.join(S, 'My Show S01E01.srt')); await menu('Phụ đề gốc'); await page.locator('.row').first().waitFor();
+await tab('Dịch'); await page.getByRole('radio', { name: 'Gemini AI' }).click(); await page.locator('.castbox select').first().selectOption('+'); await page.waitForTimeout(300);
 must((await page.locator('.castbox select option:checked').innerText()) === 'My Show', 'bảng mới tự lấy tên phim');
 await page.getByRole('button', { name: 'Dịch 12 câu' }).click(); log(await done()); await page.waitForTimeout(800);
 let s = await sent(); const scan = s.find((x) => x.kind === 'scan'), tr = s.find((x) => x.kind === 'dich');
@@ -59,7 +60,7 @@ await shot('giong'); await page.getByRole('button', { name: 'Đúng hết' }).cl
 await page.locator('.row.src').nth(1).click(); await page.getByRole('button', { name: 'Gợi ý cách nói khác' }).click(); await page.locator('.idea').first().waitFor(); await shot('goiy'); await page.locator('.idea').nth(1).click(); await page.waitForTimeout(300); must((await rows()).includes('Biến lẹ thôi!'), 'bấm gợi ý là thay câu');
 const file = path.join(U, 'series', fs.readdirSync(path.join(U, 'series'))[0]), saved = JSON.parse(fs.readFileSync(file)); must(saved.chars.length === 2 && saved.rels.find((r) => r.self === 'con'), `bảng đã lưu ra đĩa (${(fs.statSync(file).size / 1024).toFixed(0)} KB)`);
 // tập 2 qua chế độ cả thư mục
-await pick(S); await page.getByRole('button', { name: 'Cả thư mục' }).click(); await page.getByRole('button', { name: 'Chọn thư mục' }).click(); await page.locator('.batch-list li').first().waitFor(); await page.locator('.batch-list li', { hasText: 'E01' }).locator('input').uncheck(); await shot('thu-muc');
+await pick(S); await menu('Cả thư mục'); await page.getByRole('button', { name: 'Chọn thư mục' }).click(); await page.locator('.batch-list li').first().waitFor(); await page.locator('.batch-list li', { hasText: 'E01' }).locator('input').uncheck(); await shot('thu-muc');
 await page.getByRole('button', { name: 'Bắt đầu 1 video' }).click(); await page.locator('.batch footer', { hasText: 'Xong' }).waitFor({ timeout: 120000 }); log((await page.locator('.batch-list li').last().innerText()).replace(/\n+/g, ' | '));
 s = await sent(); const scan2 = s.filter((x) => x.kind === 'scan').at(-1); log('gửi kèm ở tập 2:', scan2.media.map((m) => `${m[0]} ${(m[1] / 1365).toFixed(0)}KB`).join(', '));
 must(scan2.media.filter((m) => m[0].startsWith('image')).length === 2 && scan2.media.filter((m) => m[0].startsWith('audio')).length === 2 && scan2.text.includes('xưng "con"'), 'tập 2 dùng lại bảng, ảnh và giọng mẫu của tập 1'); await page.waitForTimeout(700);
@@ -67,11 +68,11 @@ const s2 = JSON.parse(fs.readFileSync(file)); must(fs.readdirSync(path.join(U, '
 must(fs.readFileSync(path.join(S, 'My Show S01E02.vi.srt'), 'utf8').includes('cháu'), 'tập 2 dịch theo cặp mới'); await page.locator('.batch').getByRole('button', { name: 'Đóng' }).click();
 // mở video mới khi đang làm video cũ
 const proj = path.join(D, 'cu.phude'); await app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }); }, proj);
-fs.copyFileSync(path.join(D, 'on.mp4'), path.join(D, 'Phim khac.mp4')); await pick(path.join(D, 'Phim khac.mp4')); await page.getByRole('button', { name: 'Mở video' }).first().click(); await page.locator('dialog.ask').waitFor(); await shot('mo-moi'); log(await page.locator('dialog.ask').innerText());
+fs.copyFileSync(path.join(D, 'on.mp4'), path.join(D, 'Phim khac.mp4')); await pick(path.join(D, 'Phim khac.mp4')); await menu('Video'); await page.locator('dialog.ask').waitFor(); await shot('mo-moi'); log(await page.locator('dialog.ask').innerText());
 await page.getByRole('button', { name: 'Lưu rồi làm mới' }).click(); await page.waitForTimeout(2500);
 must((await page.locator('.name').innerText()).includes('Phim khac') && (await page.locator('.row').count()) === 0, 'mở video mới là phiên mới, không còn phụ đề cũ'); must(JSON.parse(fs.readFileSync(proj)).src.length === 12, 'dự án cũ đã lưu đủ');
 must(await page.evaluate(() => { const v = document.querySelector('video'); return v.readyState >= 2 && v.duration > 80; }), 'trình phát chạy video mới');
 await app.evaluate(({ dialog }) => { dialog.showSaveDialog = async () => ({ canceled: true }); }); must(JSON.parse(fs.readFileSync(proj)).videoPath.includes('S01E01'), 'dự án cũ không bị ghi đè');
-await pick(path.join(S, 'My Show S01E02.mp4')); await page.getByRole('button', { name: 'Mở video' }).first().click(); await page.getByRole('button', { name: 'Mở dự án đó' }).click(); await page.locator('.row').first().waitFor(); must((await page.locator('.name').innerText()).includes('S01E02'), 'video đã làm rồi thì mời mở lại dự án');
-await pick(path.join(D, 'My Show', 'hong.mkv')); fs.writeFileSync(path.join(D, 'My Show', 'hong.mkv'), 'x'); await page.getByRole('button', { name: 'Mở video' }).first().click(); await page.getByRole('button', { name: 'Làm video mới' }).click(); await page.waitForTimeout(1200); must((await page.locator('.row').count()) > 0, 'video hỏng thì phiên đang làm còn nguyên');
+await pick(path.join(S, 'My Show S01E02.mp4')); await menu('Video'); await page.getByRole('button', { name: 'Mở dự án đó' }).click(); await page.locator('.row').first().waitFor(); must((await page.locator('.name').innerText()).includes('S01E02'), 'video đã làm rồi thì mời mở lại dự án');
+await pick(path.join(D, 'My Show', 'hong.mkv')); fs.writeFileSync(path.join(D, 'My Show', 'hong.mkv'), 'x'); await menu('Video'); await page.getByRole('button', { name: 'Làm video mới' }).click(); await page.waitForTimeout(1200); must((await page.locator('.row').count()) > 0, 'video hỏng thì phiên đang làm còn nguyên');
 must(!errs.length, 'không có lỗi giao diện ' + errs.join(' ; ')); await app.close();

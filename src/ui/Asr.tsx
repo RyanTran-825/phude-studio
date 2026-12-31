@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { edit, endGesture, finish, get, guard, set, task, toast, useApp } from './store';
 import { cuesFromWords, Word } from '../core/words';
 import { call, on } from './native';
-import { Group } from './bits';
+import { Fold } from './bits';
 import { JobCard } from './Jobs';
 
 type Engine = 'parakeet' | 'viet' | 'qwen';
@@ -49,7 +49,8 @@ export function AsrGroup() {
   useEffect(() => { refresh(); }, [engine, careful, !!busy]);
   const go = () => (has ? set({ ask: { title: 'Thay phụ đề gốc đang có?', body: 'Phụ đề gốc và bản dịch hiện tại sẽ được thay bằng bản nghe từ video. Có thể hoàn tác.', options: [{ label: 'Nghe và thay', primary: true, run: () => listen(lang, engine, careful) }] } }) : listen(lang, engine, careful));
   return (
-    <Group title="Tạo phụ đề gốc từ âm thanh" hint="Dùng khi video không có file phụ đề. Máy tự nghe lời thoại, chép thành câu và canh giờ. Chạy ngay trên máy bạn, không gửi âm thanh đi đâu.">
+    <Fold key={String(has)} id={has ? 'asr' : 'asr-moi'} title="Tạo phụ đề gốc từ âm thanh" className="group" open={!has || !!busy}>
+      <p className="hint">Dùng khi video không có file phụ đề. Máy tự nghe lời thoại, chép thành câu và canh giờ. Chạy ngay trên máy bạn, không gửi âm thanh đi đâu.</p>
       <label className="field">Tiếng nói trong video<select value={lang} disabled={!!busy} onChange={(e) => { setLang(e.target.value); save('asrLang', e.target.value); }}>{ASR_LANGS.map((l) => <option key={l[0]} value={l[0]}>{l[1]}</option>)}</select></label>
       {lang === 'English' && <label className="field">Cách nghe<select value={mode} disabled={!!busy} onChange={(e) => { setMode(e.target.value); save('asrMode', e.target.value); }}><option value="careful">Kỹ nhất, nghe hai lượt</option><option value="fast">Nhanh, một lượt</option></select></label>}
       {careful && info && info.ram < 7.5 && <p className="warn">Máy có {info.ram.toFixed(0)} GB RAM, nghe kỹ cần khoảng 4 GB trống. Nếu bị dừng giữa chừng, chọn cách Nhanh.</p>}
@@ -59,6 +60,6 @@ export function AsrGroup() {
       <button className="primary" disabled={!video?.acodec || !!busy} onClick={go}>{info && !info.installed ? 'Tải mô hình và nghe' : 'Nghe và tạo phụ đề'}</button>
       {!video ? <p className="hint">Mở video trước.</p> : !video.acodec && <p className="hint">Video này không có tiếng.</p>}
       <JobCard job="asr" start="Đang chuẩn bị" />
-    </Group>
+    </Fold>
   );
 }
