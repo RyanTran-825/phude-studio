@@ -29,6 +29,7 @@ await tab('Style'); await page.getByRole('radio', { name: 'Translation', exact: 
 await page.locator('.row.dst').first().click(); await page.waitForTimeout(200); await clean('sửa câu'); await shot('cau');
 await page.getByRole('button', { name: 'Characters', exact: true }).click(); await page.waitForTimeout(300); await page.getByRole('button', { name: 'New table' }).click(); await page.getByRole('button', { name: 'Add character' }).click(); await page.waitForTimeout(300); await clean('bảng nhân vật'); await shot('nhan-vat'); await page.keyboard.press('Escape');
 await page.getByRole('button', { name: 'Export video' }).click(); await page.waitForTimeout(400); await clean('xuất video'); await shot('xuat'); await page.keyboard.press('Escape');
+await menu('Several episodes'); await page.waitForTimeout(400); await page.getByRole('radio', { name: 'Gemini AI' }).last().click(); await clean('nhiều tập'); await shot('nhieu-tap'); await page.keyboard.press('Escape');
 await menu('Whole folder'); await page.waitForTimeout(400); await clean('cả thư mục'); await shot('thu-muc'); await page.keyboard.press('Escape');
 await page.getByRole('button', { name: 'Shortcuts and dragging' }).click(); await clean('phím tắt'); await page.locator('dialog.ask').getByRole('button', { name: 'Close' }).click();
 // lỗi từ phần nền
