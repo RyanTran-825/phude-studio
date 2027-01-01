@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { chatText, checkLines, count, fits, guide, newJob, nextBatch, parseReply, todo, toScan, View } from '../src/core/agent';
+import { chatText, checkLines, count, fits, guide, newJob, nextBatch, parseReply, siblings, todo, toScan, View } from '../src/core/agent';
 import { absorb, castText, markSpeakers, mergeMemo, newSeries, packSeries, unpackSeries } from '../src/core/cast';
+import { inspect, worn } from '../src/core/lint';
 import { Cue, DstCue } from '../src/core/types';
 
 const cue = (i: number, text: string, gap = 0): Cue => ({ id: 's' + i, start: i * 2000 + gap, end: i * 2000 + gap + 1500, text });
@@ -29,7 +30,7 @@ describe('Giao việc cho AI bên ngoài', () => {
   });
   it('chặn số sai, câu còn tiếng gốc; nhắc câu quá dài', () => {
     const j = newJob(src), r = checkLines(j, view(), [{ i: 99, t: 'x' }, { i: 1, t: 'What are you doing here?' }, { i: 2, t: 'Tôi đã lặn lội đường xa tới tận đây chỉ để được gặp cậu một lần thôi đó' }, { i: 5, t: '' }, null, { t: 'a' }]);
-    expect(r.ok.map((x) => x[0])).toEqual([1]); expect(r.notes.join('\n')).toMatch(/no such line: 99[^]*original language: 1[^]*hard to read in time: 2/);
+    expect(r.ok.map((x) => x[0])).toEqual([1]); expect(r.notes.join('\n')).toMatch(/no such line: 99[^]*original language: 1[^]*2: quá dài/);
     expect(checkLines(j, view(), [{ i: 1, t: 'What are you doing here?' }], true).ok.length).toBe(1);
     expect(checkLines(j, view(), 'hỏng').ok).toEqual([]);
   });
@@ -39,6 +40,30 @@ describe('Giao việc cho AI bên ngoài', () => {
     let n = 0, text = '';
     for (let b = nextBatch(j, v, 'review', 4); b.lines.length; b = nextBatch(j, v, 'review', 4)) { n += b.lines.length; text += b.text; }
     expect(n).toBe(6); expect(text).toContain('"nhap":"Chứ sao."');
+  });
+});
+describe('Máy tự soi lỗi', () => {
+  const pair = { self: 'con', call: 'thầy' };
+  it('bắt mùi dịch, sai xưng hô, sai từ riêng, quá dài', () => {
+    expect(inspect('You can go.', 'Bạn có thể đi.')[0]).toContain('mùi dịch'); expect(inspect('a', 'Cậu ấy làm việc đó một cách nhanh chóng')[0]).toContain('một cách');
+    expect(inspect('a', 'Tao không đi!', pair)[0]).toContain('"tao"'); expect(inspect('a', 'Con không đi, thầy ơi!', pair)).toEqual([]);
+    expect(inspect('a', 'Tao không đi!', { ...pair, free: true })).toEqual([]); expect(inspect('a', 'Bực cả mình!', pair)).toEqual([]); expect(inspect('a', 'Mày đi đi', { self: 'tao', call: 'mày' })).toEqual([]);
+    const terms = [{ src: 'Jawbreaker', vi: 'kẹo đá' }]; expect(inspect('Two jawbreaker, please', 'Cho hai viên kẹo', { terms })[0]).toContain('kẹo đá'); expect(inspect('A jawbreaker!', 'Kẹo đá kìa!', { terms })).toEqual([]);
+    expect(inspect('a', 'Câu này dài lê thê đọc mãi không hết đâu nha bạn hiền', { secs: 1 })[0]).toContain('quá dài'); expect(inspect('a', 'Ủa, gì vậy?', { secs: 1 })).toEqual([]);
+  });
+  it('thấy thán từ mở đầu bị lặp', () => { expect(worn([...Array(5).fill('Ủa, gì vậy?'), 'Đi thôi.'])).toEqual([{ word: 'ủa', n: 5 }]); expect(worn(['Ủa, gì?', 'Trời, mệt.', 'Đi.'])).toEqual([]); });
+});
+describe('Nhắc lại lời dặn', () => {
+  const r = { to: 'vi', toName: 'Tiếng Việt', tone: 'fun' as const, note: 'giữ tên món', taste: [['Hi', 'Ê cu']] as [string, string][] };
+  it('nhóm nào cũng có lời nhắc, lâu lâu nhắc lại toàn bộ', () => {
+    const j = newJob(src), t = Array.from({ length: 6 }, () => nextBatch(j, view(), 'translate', 60, 1, r).text);
+    for (const x of ['hài, lầy', 'giữ tên món', 'Hi → Ê cu', 'NEXT STEP: call phude_save']) expect(t[0]).toContain(x);
+    expect(t[0]).not.toContain('Lệch giọng:'); expect(t[5]).toContain('Lệch giọng:');
+  });
+  it('lượt trau chuốt kèm lỗi máy soi; câu hai người nói không mất nửa còn lại', () => {
+    const d = [dst(0, 'Bạn đang làm gì ở đây?', { rough: true }), dst(2, 'Thật hả?\nChứ sao.', { rough: true }), dst(3, 'Câu của tôi', { rough: true, mine: true })], j = newJob(src), v = view(d), b = nextBatch(j, v, 'rough', 60, 1, r);
+    expect(b.lines).toEqual([0, 2, 3]); expect(b.text).toContain('"soi":"mùi dịch'); expect(b.text).toContain('người viết hài');
+    expect(siblings(j, v, [[3, 'Tất nhiên rồi.']])).toEqual([[2, 'Thật hả?']]);
   });
 });
 describe('Bộ nhớ của phim', () => {
