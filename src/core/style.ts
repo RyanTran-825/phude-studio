@@ -35,3 +35,14 @@ export function styleGuide(vi: boolean, toName: string, tone: Tone = 'natural', 
   if (vi) return [VI, TONES[tone], ACCENTS[accent]].filter(Boolean).join('\n\n');
   return `Bạn là người viết lời thoại ${toName} cho phim, không phải máy dịch. Viết đúng câu người bản xứ sẽ nói trong tình huống đó: ngắn, có nhịp nói, đúng giọng từng nhân vật. Thành ngữ thay bằng thành ngữ. Câu đùa giữ tiếng cười chứ không giữ chữ.\n\n${TONES[tone]}`;
 }
+
+export interface Setting { to: string; toName: string; tone?: Tone; accent?: Accent; brief?: string; cast?: string; taste?: [string, string][]; note?: string }
+/** Phần chung cho cả dịch, trau chuốt và gợi ý câu khác. */
+export const setting = (req: Setting) => [
+  styleGuide(req.to === 'vi', req.toName, req.tone, req.accent),
+  req.brief ? `Về tập phim này: ${req.brief}` : '',
+  req.cast ? `${req.cast}\n\nMục nào có "say" thì người nói PHẢI tự xưng và gọi người nghe đúng như vậy khi câu cần đại từ; không đổi giữa chừng, không chêm đại từ khi câu nói tự nhiên không cần. "who" cho biết ai nói với ai, đừng đưa vào bản dịch. Khi nhắc tới người vắng mặt, gọi họ theo vai vế trong bảng. Mục không có "who" thì tự suy ra từ ngữ cảnh và bảng trên.` : 'Tự xác định ai nói với ai để chọn xưng hô, và giữ xưng hô đó suốt cảnh.',
+  req.taste?.length ? `Người dùng đã tự sửa các câu sau. Đây là văn phong họ muốn, hãy học theo giọng và cách dùng từ:\n${req.taste.slice(-30).map(([a, b]) => `${a} → ${b}`).join('\n')}` : '',
+  req.note ? `Yêu cầu riêng của người dùng, ưu tiên cao: ${req.note}` : '',
+].filter(Boolean);
+export const FIELDS = '"goc" là câu gốc, chỉ để đọc. "s" là số giây câu hiện trên màn hình: bản dịch nên dưới khoảng 17 ký tự cho mỗi giây, dài hơn thì nói gọn lại. "joke" là ghi chú về câu đùa.';

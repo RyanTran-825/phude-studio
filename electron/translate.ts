@@ -2,7 +2,7 @@ import { Cancelled } from './ff';
 import { geminiGate, get, OnBusy, sleep, textOf } from './gemini';
 import { stillForeign } from '../src/core/units';
 import { chunkEnds } from '../src/core/chunk';
-import { Accent, styleGuide, Tone } from './style';
+import { Accent, FIELDS, setting, Tone } from '../src/core/style';
 
 export interface TranslateReq {
   engine: 'google' | 'gemini';
@@ -70,16 +70,6 @@ function readList(text: string): Map<number, string> {
   return new Map(list.map((x) => [Number(x?.i), clean(String(x?.t ?? ''))]));
 }
 const LIST = { type: 'ARRAY', items: { type: 'OBJECT', properties: { i: { type: 'INTEGER' }, t: { type: 'STRING' } }, required: ['i', 't'] } };
-
-/** Phần chung cho cả dịch, trau chuốt và gợi ý câu khác. */
-const setting = (req: TranslateReq) => [
-  styleGuide(req.to === 'vi', req.toName, req.tone, req.accent),
-  req.brief ? `Về tập phim này: ${req.brief}` : '',
-  req.cast ? `${req.cast}\n\nMục nào có "say" thì người nói PHẢI tự xưng và gọi người nghe đúng như vậy khi câu cần đại từ; không đổi giữa chừng, không chêm đại từ khi câu nói tự nhiên không cần. "who" cho biết ai nói với ai, đừng đưa vào bản dịch. Khi nhắc tới người vắng mặt, gọi họ theo vai vế trong bảng. Mục không có "who" thì tự suy ra từ ngữ cảnh và bảng trên.` : 'Tự xác định ai nói với ai để chọn xưng hô, và giữ xưng hô đó suốt cảnh.',
-  req.taste?.length ? `Người dùng đã tự sửa các câu sau. Đây là văn phong họ muốn, hãy học theo giọng và cách dùng từ:\n${req.taste.slice(-30).map(([a, b]) => `${a} → ${b}`).join('\n')}` : '',
-  req.note ? `Yêu cầu riêng của người dùng, ưu tiên cao: ${req.note}` : '',
-].filter(Boolean);
-const FIELDS = '"goc" là câu gốc, chỉ để đọc. "s" là số giây câu hiện trên màn hình: bản dịch nên dưới khoảng 17 ký tự cho mỗi giây, dài hơn thì nói gọn lại. "joke" là ghi chú về câu đùa.';
 
 /** rough: dòng nào mới là bản nháp dù người dùng đã chọn trau chuốt */
 export type OnPart = (at: number, t: string[], rough?: boolean[]) => void;
