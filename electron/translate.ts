@@ -2,7 +2,8 @@ import { Cancelled } from './ff';
 import { geminiGate, get, OnBusy, sleep, textOf } from './gemini';
 import { stillForeign } from '../src/core/units';
 import { chunkEnds } from '../src/core/chunk';
-import { Accent, FIELDS, setting, Tone } from '../src/core/style';
+import { inspect } from '../src/core/lint';
+import { Accent, FIELDS, POLISH, setting, SOI, Tone } from '../src/core/style';
 
 export interface TranslateReq {
   engine: 'google' | 'gemini';
@@ -11,6 +12,8 @@ export interface TranslateReq {
   model?: string; note?: string;
   /** Bảng nhân vật, và người nói cùng cách xưng hô của từng dòng */
   cast?: string; say?: ({ who: string; say?: string; joke?: string } | null)[];
+  /** Từ riêng phải dịch thống nhất, để máy soi bản nháp */
+  terms?: { src: string; vi: string }[];
   tone?: Tone; accent?: Accent; onBusy?: OnBusy;
   /** Hết lượt miễn phí trong ngày thì chờ lượt mới rồi dịch tiếp */
   resume?: boolean;
@@ -103,13 +106,19 @@ async function gemini(req: TranslateReq, key: string, signal: AbortSignal, onPar
     self ? `Với mỗi mục, viết "nhap" trước: bản dịch nháp đủ ý. Rồi đọc "nhap" thành tiếng như diễn viên đang diễn và viết "t": lời thoại cuối cùng, đã sửa mùi dịch, xưng hô, giọng nhân vật và độ dài. Nháp đã ổn thì "t" giống "nhap". Không để trống "t".` : '',
     `Dữ liệu cần dịch:\n${JSON.stringify(list)}`,
   ], self ? SELF : LIST, undefined, onItems);
+  /** Lỗi máy tự soi được trong bản nháp, gửi kèm để lượt trau chuốt sửa đúng chỗ */
+  const soi = (x: Item, t: string) => {
+    if (req.to !== 'vi' || !t) return {};
+    const say = x.say ?? '', l = inspect(x.goc, t, { secs: x.s, terms: req.terms, self: /xưng "([^"]+)"/.exec(say)?.[1], call: /gọi người nghe là "([^"]+)"/.exec(say)?.[1], free: !/(xưng|nghe là) "[^"]+"$/.test(say) });
+    return l.length ? { soi: l.join('; ') } : {};
+  };
   const refine = (list: Item[], out: string[], rounds: number | undefined, keep?: boolean[], onItems?: OnItems) => send([
     ...base,
-    `Nhiệm vụ: biên tập lời thoại ${req.toName}. "nhap" là bản nháp cần biên tập, "goc" chỉ để đối chiếu ý. Đọc thành tiếng cả đoạn "nhap" như diễn viên đang diễn, rồi viết lại những câu: nghe ra mùi dịch, dài dòng, đối đáp không ăn khớp, sai giọng nhân vật, sai xưng hô, sai ý, hoặc câu đùa không buồn cười. Câu đã ổn thì chép lại y nguyên "nhap". Mục có "nhap" rỗng là câu bị sót: dịch mới từ "goc" cho khớp các câu quanh nó.`,
+    `Nhiệm vụ: biên tập lời thoại ${req.toName}. "nhap" là bản nháp cần biên tập, "goc" chỉ để đối chiếu ý. Đọc thành tiếng cả đoạn "nhap" như diễn viên đang diễn, rồi viết lại những câu: nghe ra mùi dịch, dài dòng, đối đáp không ăn khớp, sai giọng nhân vật, sai xưng hô, sai ý, hoặc câu đùa không buồn cười. ${POLISH[req.tone ?? 'natural']} ${SOI} Câu đã ổn thì chép lại y nguyên "nhap". Mục có "nhap" rỗng là câu bị sót: dịch mới từ "goc" cho khớp các câu quanh nó.`,
     keep ? 'Mục có "xong": true là câu đã duyệt, chỉ để đọc cho hiểu mạch thoại: không sửa và không trả về.' : '',
     `Trả đủ mọi mục${keep ? ' còn lại' : ''}, đúng số i, t là lời thoại cuối cùng bằng ${req.toName}, tuyệt đối không trả lại hay sửa "goc". ${FIELDS}`,
     tail.length ? `Các câu ngay trước đó:\n${tail.join('\n')}` : '',
-    `Bản nháp:\n${JSON.stringify(list.map((x, k) => ({ ...x, nhap: out[k], ...(keep?.[k] ? { xong: true } : {}) })))}`,
+    `Bản nháp:\n${JSON.stringify(list.map((x, k) => ({ ...x, nhap: out[k], ...(keep?.[k] ? { xong: true } : soi(x, out[k])) })))}`,
   ], LIST, rounds, onItems);
   if (req.drafts) {
     // Chỉ trau chuốt phần còn nợ. Dòng nào chưa xong thì trả rỗng để giữ nguyên bản đang có.
