@@ -6,10 +6,11 @@ import { sayOf, tasteOf, unheard, unitsOf } from '../core/cast';
 import { newId } from '../core/types';
 import { castArgs, current, identify, learn, stamp } from './cast';
 import { edit, endGesture, finish, get, set, setBusy, task, toast } from './store';
+import { useAgent } from './agent';
 import { call, Cancel, on } from './native';
 import { LANGS, pref } from './Panels';
 
-const prefs = () => { const to = pref('to', 'vi'); return { engine: pref('engine', 'google'), from: pref('from', 'auto'), to, toName: LANGS.find((l) => l[0] === to)![1], model: pref('model', 'gemini-3.7-flash'), note: pref('note', ''), ...styleOf() }; };
+export const prefs = () => { const to = pref('to', 'vi'); return { engine: pref('engine', 'google'), from: pref('from', 'auto'), to, toName: LANGS.find((l) => l[0] === to)![1], model: pref('model', 'gemini-3.7-flash'), note: pref('note', ''), ...styleOf() }; };
 export const styleOf = () => ({ tone: pref('tone', 'natural'), accent: pref('accent', ''), polish: pref('polish', '1') === '1', onBusy: pref('whenBusy', 'smart'), resume: pref('resume', '1') === '1' });
 /** Gộp người nói vào phụ đề đang mở, không đụng tới chữ và giờ vừa được sửa. */
 const applySpeakers = (from: Cue[]) => { const m = new Map(from.map((c) => [c.id, c])); edit({ src: get().src.map((c) => { const n = m.get(c.id); return n?.who ? { ...c, ...(c.whoSet ? {} : { who: n.who, to: n.to }), joke: n.joke } : c; }) }, 'cast'); };
@@ -38,7 +39,7 @@ export async function recogniseOnly(again: boolean) {
 const say = (text: string) => { if (get().tab !== 'translate') toast(text); };
 
 /** Đặt câu dịch mới vào đúng chỗ, chỉ động tới những câu vừa có kết quả. Câu người dùng sửa trong lúc chờ thì giữ bản của họ. */
-function placer(before: DstCue[], gem = true) {
+export function placer(before: DstCue[], gem = true) {
   const sign = (d: DstCue) => `${d.text}|${d.locked ?? ''}|${d.manual ?? ''}`, known = new Map(before.map((d) => [d.id, sign(d)]));
   return (made: DstCue[]) => {
     const s = get(), touched = new Set(s.dst.filter((d) => (known.has(d.id) ? known.get(d.id) !== sign(d) : d.mine || d.locked || d.manual)).flatMap((d) => d.srcIds));
@@ -74,6 +75,11 @@ export async function polishRest() {
 }
 
 export async function translateCues(targets: Cue[]) {
+  // Dịch bằng app AI bên ngoài: app không tự gọi được, chỉ ghi lại để AI lấy ở lần gọi sau
+  if (pref('engine', 'google') === 'agent') {
+    useAgent.setState((s) => ({ want: new Set([...s.want, ...targets.map((c) => c.id)]) }));
+    return toast(tx`Đã ghi ${targets.length} câu vào danh sách cần dịch lại. Nhắn cho app AI: "dịch tiếp".`);
+  }
   const p = prefs(), gem = p.engine === 'gemini', plan = planTranslation(get().src, targets), { total } = plan, put = placer(get().dst, gem);
   const off = on('translated', (at: number, t: string[], rough?: boolean[]) => {
     put(plan.take(at, t, rough));

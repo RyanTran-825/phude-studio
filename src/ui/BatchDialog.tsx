@@ -18,7 +18,7 @@ export function BatchDialog() {
   const dirty = useApp((s) => s.dirty), otherJob = useApp((s) => Object.keys(s.busy).some((k) => ['asr', 'translate', 'export'].includes(k)));
   const dlg = useRef<HTMLDialogElement>(null), [folder, setFolder] = useState(''), [free, setFree] = useState(0), [, tick] = useState(0);
   const [lang, setLang] = useState(() => pref('asrLang', 'English')), [mode, setMode] = useState(() => pref('asrMode', 'careful'));
-  const [engine, setEngine] = useState(() => pref('engine', 'google')), [to, setTo] = useState(() => pref('to', 'vi')), [note, setNote] = useState(() => pref('note', ''));
+  const [engine, setEngine] = useState(() => (pref('engine', 'google') === 'google' ? 'google' : 'gemini')), [to, setTo] = useState(() => pref('to', 'vi')), [note, setNote] = useState(() => pref('note', ''));
   const [output, setOutput] = useState<'srt' | 'video'>(() => pref('batchOut', 'srt') as 'srt'), [speed, setSpeed] = useState<'gentle' | 'full'>(() => pref('batchSpeed', 'gentle') as 'gentle');
   const [series, setSeries] = useState('auto'), [media, setMedia] = useState(() => pref('castMedia', '1') === '1'), all = useCast((s) => s.all);
   const [hasKey, setHasKey] = useState(true), [info, setInfo] = useState<AsrInfo | null>(null);
@@ -40,7 +40,7 @@ export function BatchDialog() {
   const size = todo.reduce((n, r) => n + r.size, 0) / 1048576, full = output === 'video' && size + 500 > free;
   const each = over ? (Date.now() - began) / over : 0, remain = each * (on.length - over);
   const go = () => {
-    for (const [k, v] of Object.entries({ asrLang: lang, asrMode: mode, engine, to, note, batchOut: output, batchSpeed: speed, castMedia: media ? '1' : '0' })) keep(k, v);
+    for (const [k, v] of Object.entries({ asrLang: lang, asrMode: mode, ...(pref('engine', '') === 'agent' ? {} : { engine }), to, note, batchOut: output, batchSpeed: speed, castMedia: media ? '1' : '0' })) keep(k, v);
     const l = LANGS.find((x) => x[0] === to)!;
     runBatch({ asr: { langName: lang, engine: eng, careful }, tr: { engine, from: 'auto', to, toName: l[1], model: pref('model', 'gemini-3.7-flash'), note, ...styleOf() }, lang3: l[2], series, media, output, gentle: speed === 'gentle' });
   };
