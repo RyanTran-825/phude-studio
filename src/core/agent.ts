@@ -2,6 +2,7 @@ import { Cue, DstCue } from './types';
 import { CHUNK, chunkEnds } from './chunk';
 import { planTranslation, roughCues, stillForeign, untranslated } from './units';
 import { castText, charOf, GROUP, norm, Scan, sayOf, Series } from './cast';
+import { speech } from './sound';
 import { FIELDS, POLISH, Setting, setting, shortRules, SOI } from './style';
 import { hintOf, inspect, pairText, worn } from './lint';
 
@@ -143,7 +144,7 @@ export function guide(v: View, s: Rules): string {
   const cast = v.series ? castText(v.series) : '';
   return [...setting({ ...s, cast: cast || undefined }), FIELDS, cast ? 'Lines carry only "who"; look up how those two address each other in the table above.' : ''].filter(Boolean).join('\n\n');
 }
-export const count = (v: View) => ({ total: v.src.length, missing: missingOf(v).length, rough: roughCues(v.src, v.dst).length, own: ((own) => v.src.filter((c) => own.has(c.id)).length)(ownOf(v)) });
+export const count = (v: View) => ({ total: speech(v.src).length, missing: missingOf(v).length, rough: roughCues(v.src, v.dst).length, own: ((own) => v.src.filter((c) => own.has(c.id)).length)(ownOf(v)) });
 
 /** Đổi {i, from, to} của AI sang dạng mà bảng nhân vật nhận, chỉ với những câu AI có nhắc tới. */
 export function toScan(j: Job, a: any): { scan: Scan; units: { ids: string[]; start: number; end: number; text: string }[] } {
