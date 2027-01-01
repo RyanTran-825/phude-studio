@@ -78,8 +78,9 @@ export function FlowDialog() {
             {gate(STEP.checkSource, tx('Sau khi lấy phụ đề gốc'))}{s.cast && gate(STEP.checkCast, tx('Sau khi nhận diện nhân vật, xưng hô'))}{gate(STEP.checkDst, tx('Sau khi dịch, trước khi xuất video'))}
           </Group>
           <Group title={tx('Xuất video')}>
-            <Seg label={tx('Phụ đề')} value={s.mode} onChange={(v) => setup({ mode: v })} options={[['soft', tx('Bật tắt được')], ['burn', tx('In lên hình')]]} />
-            <p className="hint">{s.mode === 'soft' ? tx('File MKV, hình giữ nguyên từng bit, xuất rất nhanh.') : tx('File MP4, chữ in đúng như khung xem trước của từng tập. Phải nén lại hình nên lâu hơn nhiều.')}</p>
+            <Seg label={tx('Phụ đề')} value={s.mode} onChange={(v) => setup({ mode: v })} options={[['burn', tx('In lên hình')], ['soft', tx('Bật tắt được')]]} />
+            <p className="hint">{s.mode === 'soft' ? tx('File MKV, hình giữ nguyên từng bit, xuất rất nhanh. Người xem tự bật phụ đề trong trình phát.') : tx('Chữ in đúng như khung xem trước của từng tập, mở ở đâu cũng thấy. Phải nén lại hình nên lâu hơn nhiều.')}</p>
+            {s.mode === 'burn' && <Seg label={tx('Loại file')} value={s.box} onChange={(v) => setup({ box: v })} options={[['mkv', 'MKV'], ['mp4', 'MP4']]} />}
             {s.mode === 'burn' && <div className="two"><label className="field">{tx('Chất lượng')}<select value={s.crf} onChange={(e) => setup({ crf: e.target.value })}><option value="16">{tx('Ngang bản gốc')}</option><option value="20">{tx('Cao')}</option><option value="24">{tx('File nhẹ')}</option></select></label>
               <label className="field">{tx('Nén bằng')}<select value={s.encoder} onChange={(e) => setup({ encoder: e.target.value })}>{encoders.map((e) => <option key={e} value={e}>{ENC[e]}</option>)}</select></label></div>}
           </Group>

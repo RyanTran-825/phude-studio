@@ -16,17 +16,17 @@ import { closeProject, finish, get as app, openProject, saveProject, set as setA
 
 export interface FlowSetup {
   saveDir: string; outDir: string; lang: string; careful: boolean; engine: 'google' | 'gemini' | 'agent'; to: string; note: string; series: string;
-  cast: boolean; media: boolean; pause: number[]; mode: 'soft' | 'burn'; crf: string; encoder: string; gentle: boolean; dropSound: boolean;
+  cast: boolean; media: boolean; pause: number[]; mode: 'soft' | 'burn'; /** Loại file khi in chữ lên hình */ box: 'mkv' | 'mp4'; crf: string; encoder: string; gentle: boolean; dropSound: boolean;
 }
 interface State extends FlowSetup { open: boolean; items: Item[]; running: boolean; label: string; p: number | null; /** Tập đang xử lý */ now: string; /** Tập đang mở để duyệt */ review: string | null; /** Đang chờ app AI bên ngoài dịch */ agent: string | null }
 
-const KEYS = ['saveDir', 'outDir', 'lang', 'careful', 'engine', 'to', 'note', 'series', 'cast', 'media', 'pause', 'mode', 'crf', 'encoder', 'gentle', 'dropSound', 'items'] as const;
+const KEYS = ['saveDir', 'outDir', 'lang', 'careful', 'engine', 'to', 'note', 'series', 'cast', 'media', 'pause', 'mode', 'box', 'crf', 'encoder', 'gentle', 'dropSound', 'items'] as const;
 const base = (): State => ({
   saveDir: '', outDir: '', lang: pref('asrLang', 'English'), careful: pref('asrMode', 'careful') === 'careful', engine: pref('engine', 'google') as FlowSetup['engine'], to: pref('to', 'vi'), note: pref('note', ''), series: 'auto',
-  cast: pref('engine', 'google') !== 'google', media: pref('castMedia', '1') === '1', pause: [STEP.checkSource, STEP.checkCast, STEP.checkDst], mode: 'soft', crf: '16', encoder: 'cpu', gentle: true, dropSound: false,
+  cast: pref('engine', 'google') !== 'google', media: pref('castMedia', '1') === '1', pause: [STEP.checkSource, STEP.checkCast, STEP.checkDst], mode: 'burn', box: 'mkv', crf: '16', encoder: 'cpu', gentle: true, dropSound: false,
   open: false, items: [], running: false, label: '', p: null, now: '', review: null, agent: null,
 });
-const kept = (): Partial<State> => { try { return JSON.parse(pref('flow', '{}')); } catch { return {}; } };
+const kept = (): Partial<State> => { try { const k = JSON.parse(pref('flow', '{}')); if (!k.box) delete k.mode; /* bản 1.13.0 mặc định bật tắt được */ return k; } catch { return {}; } };
 export const useFlow = create<State>(() => ({ ...base(), ...kept() }));
 const set = useFlow.setState, get = useFlow.getState;
 export const setup = (p: Partial<FlowSetup>) => { set(p); };
@@ -95,7 +95,7 @@ async function work(i: Item, step: Step, s: FlowSetup, o: BatchOptions) {
     if (r.empty) throw new Error(tx`Còn ${r.empty} câu chưa dịch được. Bấm thử lại để dịch nốt.`);
     return patch(i.path, { done: step, note: [tx`Đã dịch ${p.dst.length} câu`, r.left ? tx`${r.left} câu chưa trau chuốt` : ''].filter(Boolean).join('. ') });
   }
-  const v = await openForBatch(i.path), ext = s.mode === 'soft' ? 'mkv' : 'mp4';
+  const v = await openForBatch(i.path), ext = s.mode === 'soft' ? 'mkv' : s.box;
   let out = `${s.outDir}${sep(s.outDir)}${i.name}.phu-de.${ext}`;
   if (!p.dst.length) throw new Error(tx('Tập này chưa có bản dịch.'));
   for (let k = 2; out !== i.out && (await call<boolean>('exists', out)); k++) out = `${s.outDir}${sep(s.outDir)}${i.name}.phu-de (${k}).${ext}`;

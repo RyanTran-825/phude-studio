@@ -136,7 +136,7 @@ Thanh tua dưới video: bấm hoặc kéo, rê chuột để xem giờ và câu
 4. *Duyệt xưng hô* trong bảng nhân vật và trong từng tập.
 5. *Dịch* hết các tập. Dịch bằng app AI của bạn thì chỉ dán câu lệnh một lần: xong một tập, app lưu lại và giao tập kế.
 6. *Duyệt bản dịch.*
-7. *Xuất video* vào thư mục riêng.
+7. *Xuất video* vào thư mục riêng. Mặc định in chữ lên hình, file MKV; đổi sang MP4 hoặc phụ đề bật tắt được trong Cài đặt.
 
 Duyệt hết một bước thì bước sau tự chạy. Bước duyệt nào không cần thì bỏ chọn trong Cài đặt. File `.phude` và video xuất nằm ở hai thư mục bạn chọn. Danh sách được nhớ, đóng app mở lại vẫn làm tiếp được. Tập lỗi được thử lại một lần và không chặn các tập khác.
 
