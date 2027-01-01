@@ -319,7 +319,8 @@ function create() {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
-  app.setAppUserModelId('com.ryantran.phudestudio');
+  // Bản chạy từ mã nguồn dùng mã riêng, kẻo Windows lẫn lối tắt của nó với app đã cài
+  app.setAppUserModelId('com.ryantran.phudestudio' + (app.isPackaged ? '' : '.dev'));
   app.whenReady().then(() => {
     protocol.handle('media', serve);
     session.defaultSession.setPermissionRequestHandler((_w, p, cb) => cb(['local-fonts', 'notifications', 'fullscreen'].includes(p as string)));
