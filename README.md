@@ -55,8 +55,39 @@ App desktop Windows để chèn, dịch, căn giờ phụ đề và thêm thuy�
 |---|---|---|
 | Dịch | Google Dịch | Endpoint web không chính thức, miễn phí, có thể bị giới hạn khi dịch quá nhiều |
 | Dịch | Gemini API | Cần API key riêng; key được mã hóa bằng tài khoản Windows |
+| Dịch | App AI của bạn qua MCP | Antigravity, Claude, ChatGPT, Cursor...; không cần API key, tính vào gói của app đó |
 | Giọng đọc | Microsoft Edge Read Aloud | Không chính thức; Microsoft có thể thay đổi bất cứ lúc nào. Chưa có quy định rõ về dùng thương mại |
 | Giọng đọc | Google TTS | Dự phòng, giọng máy hơn |
+
+### Dịch bằng app AI của bạn (MCP)
+
+PhuDe Studio là một **MCP server**: app AI bạn đang dùng tự lấy câu từ app, dịch, rồi ghi thẳng vào dự án. Hợp với phim dài, khi lượt API miễn phí không đủ.
+
+1. Thẻ **Dịch**, chọn *App AI của bạn*, bấm *Nối* cạnh tên app.
+2. Bấm *Chép câu lệnh dịch*, dán vào app AI. Câu dịch hiện dần trong danh sách; sửa câu nào lúc đó cũng được, AI không đè lên.
+
+| App | Cách nối |
+|---|---|
+| Antigravity, Cursor, ChatGPT và Codex | App thêm một mục vào file cài đặt MCP của app đó (giữ bản gốc `.phude-goc` bên cạnh) và cài skill vào `~/.agents/skills` |
+| Claude | App tạo gói `.mcpb`, Claude hiện hộp cài |
+| Claude Code, app khác | Mục *App khác*: chép lệnh hoặc cấu hình |
+| Khung chat trên web | Chép từng nhóm 100 câu, dán câu trả lời về |
+
+```mermaid
+flowchart LR
+  A["App AI<br/>(gói của người dùng)"] -- "MCP, stdio" --> B["phude-mcp.cjs<br/>cầu nối"]
+  B -- "ống nội bộ + mã bí mật" --> C["Electron main"]
+  C -- IPC --> D["Dự án đang mở"]
+  D --> E["ngắt câu, căn giờ"]
+  D --> F["bảng nhân vật, từ riêng,<br/>câu đã sửa, ghi nhớ"]
+  F -. "đọc lại ở tập sau" .-> A
+```
+
+- **Ít lượt gọi:** `phude_save` trả luôn nhóm câu kế tiếp, nên 60 câu chỉ tốn một lượt công cụ.
+- **Có kiểm tra:** dòng sai số, còn nguyên tiếng gốc, quá dài so với thời gian hiện đều được báo lại để AI tự sửa (`src/core/agent.ts`).
+- **Có bộ nhớ:** nhân vật, xưng hô, từ riêng và ghi nhớ về phim nằm trong bảng của phim, tập sau đọc lại thay vì tìm hiểu từ đầu. Xem và sửa trong nút **Nhân vật**.
+- **An toàn:** không mở cổng mạng, không chạm tài khoản AI. App AI chỉ đọc và sửa được phụ đề đang mở, bảng nhân vật và hình trong video. Tắt bằng ô *Cho app AI kết nối*.
+- Skill nằm ở `skills/phude-studio/SKILL.md`.
 
 ### Bảng nhân vật và xưng hô
 
@@ -73,7 +104,7 @@ Bảng lưu trong thư mục dữ liệu của app (`series/`). Nút *Xuất*, *
 
 ### Văn phong bản dịch (Gemini)
 
-Chọn *Sát nghĩa*, *Tự nhiên* hoặc *Hài, lầy*, và giọng Bắc, Nam hay trung tính. Cách dịch *Kỹ nhất* gửi bản nháp đi biên tập thêm một lượt; *Tiết kiệm lượt* cho AI vừa nháp vừa tự sửa trong một lượt, tốn một nửa. Câu bạn tự sửa được nhớ làm mẫu văn phong cho cả phim. Câu nào chưa ưng thì chọn nó và bấm *Gợi ý cách nói khác*. Lời dặn cho AI nằm ở `electron/style.ts`.
+Chọn *Sát nghĩa*, *Tự nhiên* hoặc *Hài, lầy*, và giọng Bắc, Nam hay trung tính. Cách dịch *Kỹ nhất* gửi bản nháp đi biên tập thêm một lượt; *Tiết kiệm lượt* cho AI vừa nháp vừa tự sửa trong một lượt, tốn một nửa. Câu bạn tự sửa được nhớ làm mẫu văn phong cho cả phim. Câu nào chưa ưng thì chọn nó và bấm *Gợi ý cách nói khác*. Lời dặn cho AI nằm ở `src/core/style.ts`.
 
 Mỗi lượt gửi tối đa 120 câu, cắt ở chỗ lặng dài để không đứt cảnh (`src/core/chunk.ts`): tập 400 câu tốn khoảng 8 lượt, hoặc 4 lượt ở chế độ tiết kiệm. Khi model đã chọn bận, app chờ một chút rồi mới sang model ngang cỡ; hết lượt miễn phí trong ngày cũng vậy. Mọi model đều hết lượt thì app chờ tới giờ Google cấp lượt mới (nửa đêm giờ Thái Bình Dương, 14:00 hoặc 15:00 giờ Việt Nam) rồi tự dịch tiếp. Câu nào AI trả lại nguyên tiếng gốc thì app hỏi lại; vẫn không được thì tính là câu còn thiếu.
 
@@ -115,8 +146,9 @@ Mô hình tiếng Việt không nghe ra dấu câu và tên riêng: app tự ch�
 ```
 src/core/     Logic thuần, có test: đọc SRT, căn giờ, ngắt câu, ghép bản dịch, đoán độ lệch, xếp giọng đọc, vẽ chữ
 src/ui/       Giao diện React
-electron/     Phần nền: ffmpeg, dịch, giọng đọc, nghe tiếng nói (asr.ts, asr-worker.ts), xuất video
-tests/        core.test.ts (npm test); e2e.mjs, formats.mjs, asr.mjs, batch.mjs, cast.mjs, ui.mjs và english.mjs chạy app thật
+electron/     Phần nền: ffmpeg, dịch, giọng đọc, nghe tiếng nói (asr.ts, asr-worker.ts), nối app AI (agent.ts, mcp.ts), xuất video
+skills/       Skill cho app AI bên ngoài
+tests/        *.test.ts (npm test); e2e.mjs, agent.mjs, formats.mjs, asr.mjs, batch.mjs, cast.mjs, ui.mjs và english.mjs chạy app thật
 ```
 
 `src/core/draw.ts` là hàm vẽ phụ đề duy nhất, dùng chung cho xem trước và xuất, nên hai bên luôn giống nhau.
