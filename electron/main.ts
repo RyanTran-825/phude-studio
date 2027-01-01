@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, protocol, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, powerSaveBlocker, protocol, safeStorage, session, shell } from 'electron';
 import { createReadStream, promises as fs } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
@@ -11,6 +11,8 @@ import { checkUpdate, downloadUpdate, installUpdate } from './update';
 import { rephrase, RephraseReq, translate, TranslateReq } from './translate';
 import { cachedClips, listVoices, synthesize, TtsItem } from './tts';
 import { asrInfo, Engine, freeOf, removeModel, setModelRoot, transcribe } from './asr';
+import { agentApps, agentLink, agentOff, agentOn, agentSnippet, agentUnlink } from './agent';
+import type { Reply } from '../src/core/agent';
 import { buildDubTrack, detectEncoders, ExportJob, runExport } from './export';
 
 const DEV = process.env.VITE_DEV_SERVER_URL;
@@ -24,7 +26,7 @@ const jobs = new Map<string, AbortController>();
 const data = (...p: string[]) => path.join(app.getPath('userData'), ...p);
 /** Mỗi tin gửi đi có số thứ tự, để giao diện nhận đủ mọi tin rồi mới coi một lệnh là xong. */
 let sent = 0;
-const send = (ch: string, ...a: unknown[]) => win && !win.isDestroyed() && win.webContents.send('tin', ++sent, ch, ...a);
+const send = (ch: string, ...a: unknown[]) => { if (!win || win.isDestroyed()) return false; win.webContents.send('tin', ++sent, ch, ...a); return true; };
 
 const MIME: Record<string, string> = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/mp4', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.wav': 'audio/wav' };
 
@@ -261,6 +263,24 @@ let encoders: Promise<string[]> | null = null;
 handle('encoders', () => (encoders ??= detectEncoders()));
 handle('reveal', (f: string) => shell.showItemInFolder(f));
 
+/** Lời gọi từ app AI bên ngoài: dự án nằm ở giao diện nên chuyển sang đó làm rồi chờ trả lời. */
+const asks = new Map<number, (r: Reply) => void>();
+let askId = 0;
+const askUi = (client: string, tool: string, args: unknown) => new Promise<Reply>((ok) => {
+  const id = ++askId, end = (r: Reply) => { clearTimeout(t); asks.delete(id); ok(r); };
+  const t = setTimeout(() => end({ error: true, text: 'PhuDe Studio did not answer in time. It may be reloading or showing a dialog. Try again.' }), 45000);
+  asks.set(id, end);
+  if (!send('agent', id, client, tool, args)) end({ error: true, text: 'PhuDe Studio is closing.' });
+});
+handle('agentReply', (id: number, r: Reply) => asks.get(id)?.(r));
+handle('copy', (t: string) => clipboard.writeText(t));
+handle('paste', () => clipboard.readText());
+handle('agentOn', (on: boolean) => (on ? agentOn(askUi) : agentOff()));
+handle('agentApps', agentApps);
+handle('agentLink', agentLink);
+handle('agentUnlink', agentUnlink);
+handle('agentSnippet', agentSnippet);
+
 async function cleanup() {
   const old = Date.now() - 14 * 864e5;
   for (const dir of ['proxy', 'voices'])
@@ -308,5 +328,5 @@ else {
     cleanup();
   });
   app.on('window-all-closed', () => app.quit());
-  app.on('before-quit', () => { for (const p of running) p.kill('SIGKILL'); });
+  app.on('before-quit', () => { agentOff(); for (const p of running) p.kill('SIGKILL'); });
 }
