@@ -144,7 +144,7 @@ type Plan = ReturnType<typeof planTranslation>;
 /** Phần bảng nhân vật gửi kèm yêu cầu dịch. src: câu gốc mới nhất, đã có người nói. */
 export function castArgs(s: Series | undefined, plan: Plan, src: Cue[]) {
   const byId = new Map(src.map((c) => [c.id, c]));
-  return { secs: plan.secs, gaps: plan.gaps, ...(s ? { cast: castText(s), taste: s.taste, say: plan.cueOf.map((c) => { const q = c && byId.get(c.id), y = sayOf(s, q); return y ? { ...y, ...(q!.joke ? { joke: q!.joke } : {}) } : null; }) } : {}) };
+  return { secs: plan.secs, gaps: plan.gaps, ...(s ? { cast: castText(s), terms: s.terms, taste: s.taste, say: plan.cueOf.map((c) => { const q = c && byId.get(c.id), y = sayOf(s, q); return y ? { ...y, ...(q!.joke ? { joke: q!.joke } : {}) } : null; }) } : {}) };
 }
 export const stamp = (s: Series | undefined, src: Cue[], covered: Set<string>) => (s ? src.map((c) => (covered.has(c.id) ? { ...c, said: signOf(s, c) } : c)) : src);
 

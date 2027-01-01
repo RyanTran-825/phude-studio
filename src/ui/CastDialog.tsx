@@ -114,6 +114,16 @@ function Terms({ s }: { s: Series }) {
     </details>
   );
 }
+/** Điều app AI ghi lại về phim. Sửa hay xóa dòng nào cũng được, lần dịch sau dùng theo. */
+function Memo({ s }: { s: Series }) {
+  const list = s.memo ?? [], put = (memo: string[]) => putSeries({ ...s, memo });
+  return (
+    <details className="terms"><summary>{tx`Ghi nhớ về phim (${list.length})`}</summary>
+      {list.map((m, i) => <div className="term memo" key={i}><input aria-label={tx('Ghi nhớ')} value={m} onChange={(e) => put(list.map((x, k) => (k === i ? e.target.value : x)))} /><button className="icon" title={tx('Bỏ')} onClick={() => put(list.filter((_, k) => k !== i))}><Icon n="x" /></button></div>)}
+      <div className="editor-row"><button onClick={() => put([...list, ''])}>{tx('Thêm ghi nhớ')}</button><span className="muted">{tx('Được gửi cho AI ở mọi tập của phim này.')}</span></div>
+    </details>
+  );
+}
 const approve = (s: Series, rel: (r: Rel) => boolean, ch: (c: Char) => boolean): Series => ({ ...s, rels: s.rels.map((r) => (rel(r) ? { ...r, auto: undefined } : r)), chars: s.chars.map((c) => (ch(c) ? { ...c, auto: undefined } : c)) });
 
 export function CastDialog() {
@@ -143,7 +153,7 @@ export function CastDialog() {
           {c ? <Person key={c.id} s={s} c={c} /> : <>
             <div className="editor-row"><label className="field grow">{tx('Tên phim')}<input value={s.name} onChange={(e) => putSeries({ ...s, name: e.target.value })} /></label>
               <button className="link" onClick={() => set({ ask: { title: tx`Xóa bảng "${s.name}"?`, body: tx('Mọi tập của phim này sẽ mất bảng nhân vật. Không hoàn tác được.'), options: [{ label: tx('Xóa bảng'), run: () => guard(() => removeSeries(s.id)) }] } })}>{tx('Xóa bảng')}</button></div>
-            <Terms s={s} />
+            <Terms s={s} /><Memo s={s} />
             {!pairs.length && <p className="hint">{tx('Chưa có cặp nào. Bấm "Nhận diện nhân vật" trong thẻ Dịch để AI tự lập bảng, hoặc tự thêm nhân vật bên trái.')}</p>}
             {pairs.map(([a, b]) => <Pair key={a.id + b.id} s={s} a={a} b={b} />)}
           </>}

@@ -12,7 +12,9 @@ export interface Rel { from: string; to: string; self: string; call: string; not
 export interface Series { id: string; name: string; keys: string[]; chars: Char[]; rels: Rel[]; moved: Record<string, string>;
   terms?: Term[];
   /** Câu người dùng tự sửa, [gốc, bản sửa]: mẫu văn phong cho các tập sau */
-  taste?: [string, string][] }
+  taste?: [string, string][];
+  /** Điều AI bên ngoài ghi lại về phim để tập sau khỏi tìm hiểu lại. Người dùng xem và sửa được. */
+  memo?: string[] }
 
 export const UNKNOWN = '?', GROUP = 'all';
 export const norm = (s: string) => s.toLowerCase().normalize('NFC').replace(/\b(19|20)\d\d\b/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -89,7 +91,7 @@ export function unpackSeries(text: string): Series {
   const name = t(q.name) || 'Bảng nhập';
   return { ...newSeries(name), keys: [...new Set([norm(name), ...list(q.keys, 20).map((k) => norm(t(k)))])].filter(Boolean), chars, rels,
     terms: list(q.terms, 200).filter((x) => t(x?.src) && t(x?.vi)).map((x) => ({ src: t(x.src), vi: t(x.vi), auto: x.auto === true || undefined })),
-    taste: list(q.taste, 60).filter((x) => Array.isArray(x) && t(x[0]) && t(x[1])).map((x) => [t(x[0]), t(x[1])] as [string, string]) };
+    taste: list(q.taste, 60).filter((x) => Array.isArray(x) && t(x[0]) && t(x[1])).map((x) => [t(x[0]), t(x[1])] as [string, string]), ...(list(q.memo, 1).length ? { memo: list(q.memo, MEMO).map((x) => t(x)).filter(Boolean) } : {}) };
 }
 /** Gộp bảng nhận được vào bảng đang có: giữ mọi thứ của mình, chỉ lấy thêm chỗ còn thiếu. */
 export function mergeSeries(mine: Series, other: Series): Series {
@@ -106,8 +108,12 @@ export function mergeSeries(mine: Series, other: Series): Series {
     if (from !== to && !rels.some((x) => x.from === from && x.to === to)) rels.push({ ...r, from, to });
   }
   const terms = [...(mine.terms ?? []), ...(other.terms ?? []).filter((t) => !mine.terms?.some((x) => norm(x.src) === norm(t.src)))];
-  return { ...mine, chars, rels, terms, taste: mergeTaste(other.taste, mine.taste ?? []) };
+  return { ...mine, chars, rels, terms, taste: mergeTaste(other.taste, mine.taste ?? []), memo: mergeMemo(mine.memo, other.memo ?? []) };
 }
+
+const MEMO = 40;
+/** Thêm ghi nhớ mới, bỏ câu trùng. Đầy thì giữ những điều ghi trước, vì thường là điều chung cho cả phim. */
+export const mergeMemo = (old: string[] = [], more: string[]) => { const out = [...old]; for (const m of more.map((x) => x.replace(/\s+/g, ' ').trim().slice(0, 300))) if (m && out.length < MEMO && !out.some((x) => norm(x) === norm(m))) out.push(m); return out; };
 
 // ---------- Nhận diện ----------
 export interface Scan {
@@ -189,7 +195,9 @@ const show = (c?: Char) => (c ? c.name + (c.vi && norm(c.vi) !== norm(c.name) ? 
 const words = (r: Rel) => [r.self && `xưng "${r.self}"`, r.call && `gọi người nghe là "${r.call}"`].filter(Boolean).join(', ');
 export function castText(s: Series): string {
   const terms = s.terms?.filter((t) => t.src && t.vi) ?? [], tail = terms.length ? [`Từ riêng, luôn dịch như sau: ${terms.map((t) => `${t.src} = ${t.vi}`).join('; ')}`] : [];
-  if (!s.chars.length) return tail.join('');
+  const memo = s.memo?.filter((m) => m.trim()) ?? [];
+  if (memo.length) tail.push('Ghi nhớ về phim:', ...memo.map((m) => `- ${m}`));
+  if (!s.chars.length) return tail.join('\n');
   const nm = (id: string) => (id === GROUP ? 'nhiều người' : charOf(s, id)?.name ?? '');
   return [
     'Nhân vật:', ...s.chars.map((c) => `- ${show(c)}${c.alias ? `, còn gọi là ${c.alias}` : ''}${c.gender ? `, ${c.gender}` : ''}${c.about ? `: ${c.about}` : ''}`),

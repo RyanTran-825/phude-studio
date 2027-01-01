@@ -2,6 +2,7 @@ import { getLang, tx } from '../core/i18n';
 import { BatchDialog } from './BatchDialog';
 import { useBatch } from './batch';
 import { CastDialog, openCast } from './CastDialog';
+import { resumeAgent } from './agent';
 import { loadSeries, useCast } from './cast';
 import { useEffect, useRef } from 'react';
 import { clock, dismiss, edit, get, offerRecovery, openProject, openSource, openTranslation, openVideo, patchCue, projectName, redo, removeCue, saveProject, set, Tab, undo, useApp } from './store';
@@ -88,7 +89,7 @@ export function App() {
     const dropped = (e: DragEvent) => { e.preventDefault(); if (e.dataTransfer?.files.length) drop([...e.dataTransfer.files]); };
     addEventListener('keydown', keys); addEventListener('dragover', over); addEventListener('drop', dropped);
     document.documentElement.lang = getLang(); call('setLang', getLang());
-    loadSeries().then(offerRecovery);
+    loadSeries().then(offerRecovery); resumeAgent().catch(() => {});
     return () => { removeEventListener('keydown', keys); removeEventListener('dragover', over); removeEventListener('drop', dropped); };
   }, []);
   return (

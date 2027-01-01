@@ -1,7 +1,7 @@
 {
   "name": "phude-studio",
   "productName": "PhuDe Studio",
-  "version": "1.10.0",
+  "version": "1.12.0",
   "description": "Chèn, dịch, căn chỉnh phụ đề và thuyết minh AI cho video",
   "author": "RyanTran-825",
   "license": "MIT",
@@ -17,6 +17,7 @@
     "@fontsource/lora": "^6.0.1",
     "@fontsource/oswald": "^6.0.1",
     "@fontsource/roboto-condensed": "^6.0.1",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
@@ -43,7 +44,7 @@
     "dev": "node scripts/dev.mjs",
     "build": "tsc && vite build && node scripts/build-electron.mjs",
     "start": "npm run build && electron .",
-    "test": "vitest run tests/core.test.ts tests/translate.test.ts tests/cast.test.ts",
+    "test": "vitest run",
     "test:e2e": "npm run build && node tests/e2e.mjs",
     "dist": "npm run build && node scripts/fetch-win-bin.mjs && electron-builder --win --publish never"
   },
@@ -57,6 +58,7 @@
     "files": [
       "dist/**",
       "dist-electron/**",
+      "!dist-electron/phude-mcp.cjs",
       "build/icon.png",
       "package.json"
     ],
@@ -64,6 +66,10 @@
       {
         "from": "build/bin",
         "to": "bin"
+      },
+      {
+        "from": "dist-electron/phude-mcp.cjs",
+        "to": "mcp/phude-mcp.cjs"
       }
     ],
     "electronLanguages": [
