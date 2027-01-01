@@ -84,6 +84,9 @@ flowchart LR
 ```
 
 - **Ít lượt gọi:** `phude_save` trả luôn nhóm câu kế tiếp, nên 60 câu chỉ tốn một lượt công cụ.
+- **Tự trau chuốt:** dịch hết câu, app giao luôn lượt rà lại; AI chỉ gửi lại câu viết hay hơn được. Tắt bằng *Tiết kiệm lượt*.
+- **Không trôi lời dặn:** mỗi nhóm câu kèm lại văn phong, xưng hô của người có mặt và từ riêng có trong nhóm; cứ 6 nhóm nhắc lại toàn bộ.
+- **Máy tự soi** (`src/core/lint.ts`): mùi dịch, sai đại từ so với bảng, sai từ riêng, câu quá dài, thán từ lặp. Lượt trau chuốt của Gemini cũng dùng.
 - **Có kiểm tra:** dòng sai số, còn nguyên tiếng gốc, quá dài so với thời gian hiện đều được báo lại để AI tự sửa (`src/core/agent.ts`).
 - **Có bộ nhớ:** nhân vật, xưng hô, từ riêng và ghi nhớ về phim nằm trong bảng của phim, tập sau đọc lại thay vì tìm hiểu từ đầu. Xem và sửa trong nút **Nhân vật**.
 - **An toàn:** không mở cổng mạng, không chạm tài khoản AI. App AI chỉ đọc và sửa được phụ đề đang mở, bảng nhân vật và hình trong video. Tắt bằng ô *Cho app AI kết nối*.
