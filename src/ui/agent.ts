@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { tx } from '../core/i18n';
-import { checkLines, chatText, count, fits, guide, Job, missingOf, Mode, newJob, nextBatch, parseReply, Reply, toScan, View } from '../core/agent';
+import { checkLines, chatText, count, fits, guide, Job, missingOf, Mode, newJob, nextBatch, parseReply, Reply, Rules, siblings, todo, toScan, View } from '../core/agent';
 import { absorb, markSpeakers, mergeMemo, tasteOf } from '../core/cast';
 import type { Accent, Tone } from '../core/style';
 import { formatTime } from '../core/srt';
@@ -11,8 +11,8 @@ import { keep, pref } from './Panels';
 import { placer, prefs } from './translate';
 
 export interface AgentApp { id: string; name: string; found: boolean; state: 'no' | 'yes' | 'old' }
-interface State { on: boolean; apps: AgentApp[]; /** App AI vừa gọi tới, và lúc nào */ who: string; at: number; /** Số câu đã nhận trong lượt này */ got: number; doing: string; /** Đang chờ dán câu trả lời từ khung chat */ chat: { job: Job; lines: number[] } | null; /** Câu người dùng bảo dịch lại */ want: Set<string> }
-export const useAgent = create<State>(() => ({ on: false, apps: [], who: '', at: 0, got: 0, doing: '', chat: null, want: new Set() }));
+interface State { on: boolean; apps: AgentApp[]; /** App AI vừa gọi tới, và lúc nào */ who: string; at: number; /** Số câu đã nhận trong lượt này */ got: number; doing: string; phase: 'translate' | 'polish'; /** Đang chờ dán câu trả lời từ khung chat */ chat: { job: Job; lines: number[] } | null; /** Câu người dùng bảo dịch lại */ want: Set<string> }
+export const useAgent = create<State>(() => ({ on: false, apps: [], who: '', at: 0, got: 0, doing: '', phase: 'translate', chat: null, want: new Set() }));
 const put = useAgent.setState;
 
 let jobs: Job[] = [];
@@ -24,28 +24,40 @@ function jobNow(): Job {
   return n;
 }
 const view = (): View => { const s = get(), p = prefs(); return { src: s.src, dst: s.dst, to: p.to, from: p.from, series: current(), want: useAgent.getState().want }; };
-const rules = () => { const s = get(), p = prefs(), mine = tasteOf(s.src, s.dst), old = current()?.taste ?? []; return guide(view(), { ...p, tone: p.tone as Tone, accent: p.accent as Accent, brief: s.brief, taste: [...old, ...mine] }); };
+const wishes = (): Rules => { const s = get(), p = prefs(); return { ...p, tone: p.tone as Tone, accent: p.accent as Accent, brief: s.brief, taste: [...(current()?.taste ?? []), ...tasteOf(s.src, s.dst)] }; };
+const rules = () => guide(view(), wishes());
 const report = () => { const c = count(view()); return `${c.total} original lines, ${c.total - c.missing} translated, ${c.missing} missing, ${c.rough} drafts to polish, ${c.own} edited by the user.`; };
-const modeOf = (m: unknown): Mode => (m === 'review' || m === 'rough' ? m : 'translate');
-const batch = (mode: Mode, n: unknown, from?: unknown) => {
-  const b = nextBatch(jobNow(), view(), mode, Number(n) || 60, Number(from) || 1);
+/** Không nói rõ việc gì thì app tự xếp: dịch cho hết trước, rồi trau chuốt những câu còn là bản nháp. */
+const modeOf = (m: unknown): Mode => (m === 'review' || m === 'rough' ? m : missingOf(view()).length || !todo(jobNow(), view(), 'rough').length ? 'translate' : 'rough');
+const batch = (m: unknown, n: unknown, from?: unknown) => {
+  const mode = modeOf(m), b = nextBatch(jobNow(), view(), mode, Number(n) || 60, Number(from) || 1, wishes());
+  put({ phase: mode === 'translate' ? 'translate' : 'polish' });
   if (b.lines.length) return b.text;
-  return mode === 'translate' ? `Nothing left to translate. ${report()} Tell the user it is done; offer a review pass (phude_next with mode "review") if they want more polish.` : 'Nothing left to review.';
+  return `ALL DONE. ${report()} Tell the user briefly that it is finished and which lines you are unsure about.`;
 };
 
 /** Đưa những dòng dùng được vào dự án, qua đúng đường mà bản dịch của Gemini đi: ngắt câu, căn giờ, giữ câu người dùng sửa. */
-function save(j: Job, given: unknown, force?: boolean): { n: number; notes: string[] } {
-  const { ok, notes } = checkLines(j, view(), given, force), place = placer(get().dst, true), made = ok.flatMap(([k, t]) => j.plan.take(k, [t]));
+function save(j: Job, given: unknown, force?: boolean, web = false): { n: number; passed: number; notes: string[] } {
+  const drafting = !web && j.last?.mode === 'translate' && prefs().polish, { ok, notes } = checkLines(j, view(), given, force, drafting), place = placer(get().dst, true);
+  const made = [...siblings(j, view(), ok), ...ok].flatMap(([k, t]) => j.plan.take(k, [t], [drafting]));
   // Một dòng có thể cho ra cùng một câu hai lần (câu hai người nói): lấy bản cuối
   place([...new Map(made.map((d) => [d.id, d])).values()]);
+  // Lượt trau chuốt: dòng AI không gửi lại nghĩa là đã ổn, hết nợ
+  let passed = 0;
+  // Chỉ tính khi AI đang trả lời đúng nhóm này, không phải sửa muộn một câu của nhóm trước
+  if (j.last?.mode === 'rough' && (Array.isArray(given) ? given : []).every((x) => j.last!.lines.includes(Number(x?.i) - 1))) {
+    const ids = new Set(j.last.lines.flatMap((k) => j.plan.unitOf[k].map((c) => c.id))), dst = get().dst, owe = dst.filter((d) => d.rough && d.srcIds.some((id) => ids.has(id)));
+    passed = owe.length;
+    if (passed) edit({ dst: dst.map((d) => (owe.includes(d) ? { ...d, rough: undefined } : d)) }, 'translate');
+  }
   endGesture();
   const got = new Set(made.flatMap((d) => d.srcIds)), { want } = useAgent.getState();
   if (want.size) put({ want: new Set([...want].filter((id) => !got.has(id))) });
-  return { n: ok.length, notes };
+  return { n: ok.length, passed, notes };
 }
 const done = (by: string) => {
   const s = get(), c = count(view());
-  if (c.missing || !c.total) return;
+  if (c.missing || !c.total || (prefs().polish && todo(jobNow(), view(), 'rough').length)) return;
   learn();
   finish('translate', true, tx`${by} đã dịch đủ ${c.total} câu. Lướt lại một lượt rồi lưu dự án.`);
   if (s.tab !== 'translate') toast(tx`${by} đã dịch đủ ${c.total} câu. Lướt lại một lượt rồi lưu dự án.`);
@@ -68,18 +80,18 @@ const TOOL: Record<string, (a: any, by: string) => Reply | Promise<Reply>> = {
     return { text: [
       `Open: ${s.video?.name ?? s.videoPath?.replace(/^.*[\\/]/, '') ?? 'subtitles only, no video'}. Translate into: ${p.toName}. ${report()}`,
       sr && sr.chars.length ? `Character table in use: "${sr.name}", ${sr.chars.length} characters. No need to work them out again.` : 'The character table is empty. First read about 200 lines with phude_read, then save characters, forms of address, terms and a brief with phude_cast.',
-      rules(), 'Now call phude_next.',
-    ].join('\n\n') };
+      rules(), p.polish ? 'After the last line is translated the app sends the drafts back to you for a polishing pass. Do it in the same run.' : '', 'NEXT STEP: call phude_next.',
+    ].filter(Boolean).join('\n\n') };
   },
   phude_status: () => ({ text: report() }),
-  phude_next: (a) => ({ text: batch(modeOf(a.mode), a.count, a.from) }),
+  phude_next: (a) => ({ text: batch(a.mode, a.count, a.from) }),
   phude_save: (a, by) => {
     const j = jobs.find((x) => x.id === a.job);
     if (!j) return { error: true, text: 'This job code is no longer valid, probably because PhuDe Studio was restarted. Nothing was saved. Call phude_next for a new one; finished lines are kept.' };
-    const r = save(j, a.lines, a.force === true), mode = modeOf(a.mode), moved = !fits(j, get().src);
+    const r = save(j, a.lines, a.force === true), moved = !fits(j, get().src);
     put((s) => ({ got: s.got + r.n }));
-    if (r.n) done(by);
-    return { text: [`Saved ${r.n} lines.`, ...r.notes, moved ? 'The original subtitles changed since this batch was sent, so line numbers are new.' : '', a.next === false ? report() : batch(mode, a.count)].filter(Boolean).join('\n\n') };
+    if (r.n || r.passed) done(by);
+    return { text: [`Saved ${r.n} lines.${r.passed ? ' The rest of the batch is accepted as it was.' : ''}`, ...r.notes, moved ? 'The original subtitles changed since this batch was sent, so line numbers are new.' : '', a.next === false ? report() : batch(a.mode, a.count)].filter(Boolean).join('\n\n') };
   },
   phude_read: (a) => {
     const j = jobNow(), from = Math.max(1, Math.floor(Number(a.from) || 1)), n = Math.min(300, Math.max(1, Math.floor(Number(a.count) || 200))), part = j.plan.lines.slice(from - 1, from - 1 + n);
@@ -119,10 +131,17 @@ export async function setAgent(v: boolean) { await call('agentOn', v); keep('age
 export async function resumeAgent() { if (pref('agentOn', '0') === '1') await setAgent(true); }
 export const seenAt = (name: string): number => { try { return JSON.parse(pref('agentSeen', '{}'))[name] ?? 0; } catch { return 0; } };
 
+/** Coi cả bản dịch đang có là bản nháp để trau chuốt lại. Câu người dùng tự sửa thì không đụng. Trả về số câu. */
+export function redraft(): number {
+  const owns = (d: { mine?: boolean; locked?: boolean; manual?: boolean }) => d.mine || d.locked || d.manual, { dst } = get(), n = dst.filter((d) => d.srcIds.length && !owns(d)).length;
+  if (n) { edit({ dst: dst.map((d) => (d.srcIds.length && !owns(d) ? { ...d, rough: true } : d)) }); endGesture(); }
+  return n;
+}
+
 // ---------- Chép dán qua khung chat ----------
 /** Chép nhóm câu kế tiếp. first: đoạn chat mới nên kèm cả lời dặn. */
 export async function copyBatch(first: boolean) {
-  const j = jobNow(), b = nextBatch(j, view(), 'translate', 100);
+  const j = jobNow(), b = nextBatch(j, view(), 'translate', 100, 1, first ? undefined : wishes());
   if (!b.lines.length) { put({ chat: null }); return done(tx('AI của bạn')); }
   await call('copy', chatText(b.text, rules(), first));
   put({ chat: { job: j, lines: b.lines } });
@@ -133,7 +152,7 @@ export async function pasteReply(text: string) {
   if (!chat) return;
   const got = parseReply(text).filter((x) => chat.lines.includes(x.i - 1));
   if (!got.length) throw new Error(tx('Không thấy câu dịch nào trong phần vừa dán. Chép nguyên khối trả lời của AI, mỗi dòng bắt đầu bằng số câu.'));
-  const r = save(chat.job, got), left = missingOf(view()).length;
+  const r = save(chat.job, got, false, true), left = missingOf(view()).length;
   toast(tx`Đã nhận ${r.n}/${chat.lines.length} câu.${left ? tx` Còn ${left} câu, nhóm kế tiếp đã được chép, dán vào khung chat.` : ''}`);
   await copyBatch(false);
 }
