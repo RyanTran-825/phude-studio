@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { AgentApp, copyBatch, loadApps, pasteReply, redraft, seenAt, setAgent, useAgent } from './agent';
 import { guard, toast, useApp } from './store';
 import { Check, Fold } from './bits';
+import { speech } from '../core/sound';
 import { call } from './native';
 
 const ASK = tx('Dịch hết phụ đề đang mở trong PhuDe Studio. Làm liền một mạch tới khi không còn câu nào, rồi báo chỗ nào chưa chắc.');
@@ -18,7 +19,7 @@ const AFTER: Record<string, string> = {
 
 /** Dịch bằng app AI người dùng đang có: nối app, đưa câu lệnh, xem tiến độ. */
 export function AgentBox({ missing, rough }: { missing: number; rough: number }) {
-  const { on, apps, who, at, got, doing, phase, chat } = useAgent(), total = useApp((s) => s.src.length);
+  const { on, apps, who, at, got, doing, phase, chat } = useAgent(), src = useApp((s) => s.src), total = speech(src).length;
   const [step, setStep] = useState(''), [, tick] = useState(0);
   useEffect(() => { guard(loadApps); const id = setInterval(() => tick((n) => n + 1), 5000); return () => clearInterval(id); }, []);
   const live = Date.now() - at < 180e3 && !!doing, found = apps.filter((a) => a.found), others = apps.filter((a) => !a.found);
