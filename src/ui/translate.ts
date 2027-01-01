@@ -8,7 +8,9 @@ import { castArgs, current, identify, learn, stamp } from './cast';
 import { edit, endGesture, finish, get, set, setBusy, task, toast } from './store';
 import { useAgent } from './agent';
 import { call, Cancel, on } from './native';
-import { LANGS, pref } from './Panels';
+import { LANGS } from './Panels';
+import { pref } from './prefs';
+import { isSound, speech, withSounds } from '../core/sound';
 
 export const prefs = () => { const to = pref('to', 'vi'); return { engine: pref('engine', 'google'), from: pref('from', 'auto'), to, toName: LANGS.find((l) => l[0] === to)![1], model: pref('model', 'gemini-3.7-flash'), note: pref('note', ''), ...styleOf() }; };
 export const styleOf = () => ({ tone: pref('tone', 'natural'), accent: pref('accent', ''), polish: pref('polish', '1') === '1', onBusy: pref('whenBusy', 'smart'), resume: pref('resume', '1') === '1' });
@@ -30,7 +32,7 @@ export async function recogniseOnly(again: boolean) {
   const r = await task('cast', tx('Đang chuẩn bị'), () => recognise('cast'));
   endGesture();
   if (!r) return;
-  const n = get().src.length, k = get().src.filter((c) => c.who && c.who !== '?').length;
+  const n = speech(get().src).length, k = get().src.filter((c) => c.who && c.who !== '?').length;
   const text = tx`Đã nhận ra người nói ở ${k}/${n} câu${r.added ? tx`, thêm ${r.added} nhân vật mới vào bảng` : ''}. Xem lại bảng trước khi dịch.`;
   finish('cast', true, text); toast(text);
 }
@@ -74,7 +76,11 @@ export async function polishRest() {
   finish('translate', !left, text); say(text);
 }
 
+/** Người dùng chọn giữ dòng tiếng động thì chép nguyên sang bản dịch khi dịch xong. */
+export function keepSounds() { const s = get(); if (pref('keepSound', '0') !== '1') return; const dst = withSounds(s.src, s.dst); if (dst !== s.dst) edit({ dst }, 'translate'); }
+
 export async function translateCues(targets: Cue[]) {
+  if (targets.length && targets.every((c) => isSound(c.text))) return toast(tx('Dòng này chỉ tả tiếng động nên app không dịch. Muốn có trong bản dịch thì thêm câu dịch rồi gõ tay.'));
   // Dịch bằng app AI bên ngoài: app không tự gọi được, chỉ ghi lại để AI lấy ở lần gọi sau
   if (pref('engine', 'google') === 'agent') {
     useAgent.setState((s) => ({ want: new Set([...s.want, ...targets.map((c) => c.id)]) }));
@@ -99,6 +105,7 @@ export async function translateCues(targets: Cue[]) {
   });
   off(); endGesture();
   if (!ok) return;
+  keepSounds(); endGesture();
   const { empty, covered } = plan;
   let owe = gem ? roughCues(get().src, get().dst).length : 0;
   // Còn câu nợ trau chuốt thì tự làm bù một lần, chỉ đúng những câu đó

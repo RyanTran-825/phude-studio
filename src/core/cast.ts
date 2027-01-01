@@ -1,3 +1,4 @@
+import { isSound } from './sound';
 import { Cue, DstCue, newId } from './types';
 import { isDialogue, sentences } from './fit';
 
@@ -221,4 +222,4 @@ export function staleCues(s: Series, src: Cue[], dst: DstCue[]): Cue[] {
   for (const d of dst) for (const id of d.srcIds) done.set(id, (done.get(id) ?? false) || !!d.mine);
   return src.filter((c) => done.get(c.id) === false && relOf(s, c.who, c.to) && charOf(s, c.who) && c.said !== signOf(s, c));
 }
-export const unheard = (src: Cue[]) => src.filter((c) => !c.who);
+export const unheard = (src: Cue[]) => src.filter((c) => !c.who && !isSound(c.text));

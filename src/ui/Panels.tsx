@@ -1,3 +1,5 @@
+import { keep, pref } from './prefs';
+import { speech } from '../core/sound';
 import { AgentBox } from './AgentBox';
 import { tr, tx } from '../core/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -238,15 +240,13 @@ export function TimingPanel() {
 const refit = (p: Partial<FitOptions>) => { const s = get(), fit = { ...s.fit, ...p }; edit({ fit, dst: s.src.length ? fitToSource(s.src, s.dst, fit) : s.dst }, 'fit'); };
 
 export const LANGS: [string, string, string][] = [['vi', 'Tiếng Việt', 'vie'], ['en', 'Tiếng Anh', 'eng'], ['zh-CN', 'Tiếng Trung', 'chi'], ['ja', 'Tiếng Nhật', 'jpn'], ['ko', 'Tiếng Hàn', 'kor'], ['th', 'Tiếng Thái', 'tha'], ['fr', 'Tiếng Pháp', 'fre'], ['de', 'Tiếng Đức', 'ger'], ['es', 'Tiếng Tây Ban Nha', 'spa'], ['ru', 'Tiếng Nga', 'rus'], ['id', 'Tiếng Indonesia', 'ind']];
-export const pref = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
-export const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* bỏ qua */ } };
 const usePref = (k: string, d: string) => { const [v, s] = useState(() => pref(k, d)); return [v, (x: string) => { s(x); keep(k, x); }] as const; };
 
 /** Chọn bảng nhân vật của phim, ngay trong thẻ Dịch. */
 function CastBox({ agent, hasKey }: { agent: boolean; hasKey: boolean }) {
   const s = useSeries(), all = useCast((x) => x.all), src = useApp((x) => x.src), dst = useApp((x) => x.dst), video = useApp((x) => x.video), busy = useApp((x) => x.busy.cast || x.busy.translate);
   const [media, setMedia] = usePref('castMedia', '1');
-  const stale = useMemo(() => (s ? staleCues(s, src, dst) : []), [s, src, dst]), known = src.filter((c) => c.who).length, fresh = s?.rels.filter((r) => r.auto).length ?? 0;
+  const stale = useMemo(() => (s ? staleCues(s, src, dst) : []), [s, src, dst]), talk = speech(src), said = talk.length, known = talk.filter((c) => c.who).length, fresh = s?.rels.filter((r) => r.auto).length ?? 0;
   return (
     <Fold id="nhan-vat" title={tx('Nhân vật và xưng hô')} note={s ? s.name : tx('Chưa dùng bảng')} open={!s} className="castbox">
       <label className="field">{tx('Bảng của phim')}<select value={s?.id ?? ''} onChange={(e) => (e.target.value === '+' ? useThis(startSeries(get().videoPath).id) : useThis(e.target.value || null))}>
@@ -257,8 +257,8 @@ function CastBox({ agent, hasKey }: { agent: boolean; hasKey: boolean }) {
         {agent ? <p className="hint">{tx('App AI đọc bảng này trước khi dịch và tự ghi thêm nhân vật, xưng hô, từ riêng nó tìm ra.')}</p> : <><Check label={tx('Cho AI xem hình và nghe tiếng để biết ai đang nói')} value={media === '1'} onChange={(v) => setMedia(v ? '1' : '0')} />
         <p className="hint">{media === '1' ? tx('App gửi bản video thu nhỏ kèm tiếng, ảnh và mẫu giọng nhân vật tới Gemini bằng key của bạn. Tốn thêm hạn mức, nhận diện đúng hơn nhiều.') : tx('Chỉ gửi lời thoại. AI đoán người nói theo nội dung nên hay nhầm hơn.')}{media === '1' && !video ? tx(' Chưa mở video nên lần này chỉ gửi lời thoại.') : ''}</p></>}
         <div className="editor-row"><button onClick={() => openCast()}>{tx('Mở bảng')}</button>
-          {(!agent || hasKey) && <button disabled={!src.length || !!busy} onClick={() => recogniseOnly(known === src.length)}>{known && known === src.length ? tx('Nhận diện lại') : agent ? tx('Nhờ Gemini nhận diện trước') : tx('Nhận diện nhân vật')}</button>}</div>
-        {agent && hasKey && known < src.length && <p className="hint">{tx('Gemini xem hình và nghe tiếng nên biết ai đang nói chắc hơn. Tốn ít lượt, rồi app AI của bạn dịch theo đó.')}</p>}
+          {(!agent || hasKey) && <button disabled={!src.length || !!busy} onClick={() => recogniseOnly(known === said)}>{known && known === said ? tx('Nhận diện lại') : agent ? tx('Nhờ Gemini nhận diện trước') : tx('Nhận diện nhân vật')}</button>}</div>
+        {agent && hasKey && known < said && <p className="hint">{tx('Gemini xem hình và nghe tiếng nên biết ai đang nói chắc hơn. Tốn ít lượt, rồi app AI của bạn dịch theo đó.')}</p>}
         {fresh > 0 && <p className="warn">{tx('Có xưng hô do AI thêm, bạn chưa xem lại.')}{' '}<button className="link" onClick={() => openCast()}>{tx('Xem')}</button></p>}
         {stale.length > 0 && <button disabled={!!busy} onClick={() => translateCues(stale)}>{tx`Dịch lại ${stale.length} câu dùng xưng hô cũ`}</button>}
         <JobCard job="cast" start={tx('Đang chuẩn bị')} />
@@ -274,6 +274,8 @@ export function TranslatePanel() {
   const [hasKey, setHasKey] = useState(false), [key, setKey] = useState('');
   const src = useApp((s) => s.src), dst = useApp((s) => s.dst), fit = useApp((s) => s.fit), busy = useApp((s) => s.busy.translate);
   useEffect(() => { call('hasKey').then(setHasKey); }, []);
+  /** Số câu có lời nói; dòng chỉ tả tiếng động không dịch nên không tính */
+  const said = useMemo(() => speech(src).length, [src]), quiet = src.length - said, [sounds, setSounds] = usePref('keepSound', '0');
   const missing = useMemo(() => untranslated(src, dst, from === to ? '' : to), [src, dst, from, to]);
 
   /** Số lượt gọi Gemini dự kiến cho cả tập, chưa kể lượt hỏi lại câu sót */
@@ -287,7 +289,7 @@ export function TranslatePanel() {
   const owe = useMemo(() => { if (engine !== 'gemini' || !roughCues(src, dst).length) return null; const p = planPolish(src, dst); return { n: p.count, turns: chunkEnds(p.plan.lines.length, p.plan.gaps).length }; }, [engine, src, dst]);
   const run = translateCues;
   const again = () => {
-    if (!dst.length || missing.length === src.length) return run(src);
+    if (!dst.length || missing.length === said) return run(src);
     const own = new Set(dst.filter((d) => d.mine).flatMap((d) => d.srcIds)), n = own.size;
     set({ ask: { title: tx('Dịch lại toàn bộ?'), body: tx`Bản dịch hiện tại sẽ bị thay. Có thể hoàn tác.${n ? tx` Bạn đã tự sửa ${n} câu.` : ''}`, options: n
       ? [{ label: tx('Thay cả câu đã sửa'), run: () => run(src) }, { label: tx('Dịch lại, giữ câu đã sửa'), primary: true, run: () => run(src.filter((c) => !own.has(c.id))) }] : [{ label: tx('Dịch lại'), primary: true, run: () => run(src) }] } });
@@ -309,10 +311,11 @@ export function TranslatePanel() {
           <Seg label={tx('Văn phong')} value={tone} onChange={setTone} options={[['close', tx('Sát nghĩa')], ['natural', tx('Tự nhiên')], ['fun', tx('Hài, lầy')]]} />
         </>}
         {engine === 'agent' ? <AgentBox missing={missing.length} rough={polish === '1' ? roughCues(src, dst).length : 0} /> : <div className="editor-row">
-          <button className="primary big" disabled={!src.length || !!busy} onClick={() => again()}>{tx`Dịch ${src.length || ''} câu`}</button>
-          {missing.length > 0 && missing.length < src.length && <button disabled={!!busy} onClick={() => run(missing)}>{tx`Dịch câu còn thiếu (${missing.length})`}</button>}
+          <button className="primary big" disabled={!src.length || !!busy} onClick={() => again()}>{tx`Dịch ${said || ''} câu`}</button>
+          {missing.length > 0 && missing.length < said && <button disabled={!!busy} onClick={() => run(missing)}>{tx`Dịch câu còn thiếu (${missing.length})`}</button>}
           {owe && <button disabled={!!busy} title={tx`Chỉ gửi những câu mới là bản nháp, tốn khoảng ${owe.turns} lượt`} onClick={polishRest}>{tx`Trau chuốt ${owe.n} câu còn nợ`}</button>}
         </div>}
+        {quiet > 0 && <><p className="hint">{tx`Có ${quiet} dòng chỉ tả tiếng động như [pops]. App không gửi cho AI nên đỡ tốn lượt.`}</p><Check label={tx('Giữ nguyên các dòng đó trong bản dịch')} value={sounds === '1'} onChange={(v) => setSounds(v ? '1' : '0')} /></>}
         {!src.length && <p className="hint">{tx('Cần có phụ đề gốc trước: mở file, hoặc tạo từ âm thanh ở trên.')}</p>}
         {turns && !busy && <p className="hint">{tx`Cả tập tốn khoảng ${turns.tr + turns.who} lượt gọi Gemini${turns.who > 0 && tx` (${turns.who} lượt nhận diện người nói, ${turns.tr} lượt dịch)`}.`}</p>}
         <JobCard job="translate" start={tx('Đang gửi câu đầu tiên đi dịch')} />
@@ -499,3 +502,5 @@ export function DubPanel() {
     </>
   );
 }
+
+export { keep, pref };

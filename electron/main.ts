@@ -104,6 +104,12 @@ handle('pickSave', async (kind: keyof typeof FILTERS, name: string) => {
   const r = await dialog.showSaveDialog(win!, { defaultPath: name, filters: filtersOf(kind) });
   return r.canceled ? null : r.filePath;
 });
+handle('pickDir', async (title: string) => {
+  const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], title });
+  return r.canceled ? null : r.filePaths[0];
+});
+/** Nháy biểu tượng dưới thanh tác vụ cho tới khi người dùng quay lại. */
+handle('flash', () => { if (win && !win.isFocused()) win.flashFrame(true); });
 handle('readText', async (f: string) => {
   if ((await fs.stat(f)).size > 30e6) throw new Error('File phụ đề lớn bất thường (trên 30 MB).');
   return decode(await fs.readFile(f));

@@ -16,6 +16,8 @@ PhuDe Studio giữ phụ đề, giờ, ngắt câu và bảng nhân vật. Việ
 5. Dịch hết câu, app tự chuyển sang lượt trau chuốt và gửi lại bản nháp (`nhap`). Làm luôn trong cùng lượt chạy: đọc cả nhóm như một cảnh, chỉ gửi lại câu viết hay hơn được. `soi` là lỗi máy bắt được, phải xét từng cái. Cả nhóm đã ổn thì gửi danh sách rỗng.
 6. Thấy `ALL DONE` thì báo ngắn gọn: đã dịch bao nhiêu câu, chỗ nào chưa chắc.
 
+Thấy `EPISODE DONE` nghĩa là người dùng đang làm nhiều tập và app vừa mở tập kế: gọi `phude_start` rồi làm tiếp y như vậy, không dừng, tới khi thấy `ALL EPISODES DONE`.
+
 Mỗi nhóm câu đều nhắc lại văn phong, xưng hô và từ riêng cần cho nhóm đó. Cuộc trò chuyện dài, không còn nhớ lời dặn đầu buổi thì gọi lại `phude_start`.
 
 ## Viết lời thoại

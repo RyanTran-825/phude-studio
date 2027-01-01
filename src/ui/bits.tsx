@@ -8,6 +8,7 @@ const PATHS: Record<string, string> = {
   back5: 'M12 5V1.5L6.5 6 12 10.500V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z', fwd5: 'M12 5V1.500L17.500 6 12 10.500V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z',
   full: 'M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z', small: 'M8 4h2v6H4V8h4zM14 4h2v4h4v2h-6zM4 14h6v6H8v-4H4zM14 14h6v2h-4v4h-2z',
   wide: 'M3 6h18v12H3zm2 2v8h14V8z', sound: 'M4 9.500v5h3.500L12 19V5L7.500 9.500zM14 8.500v7a4 4 0 0 0 0-7z', mute: 'M4 9.500v5h3.500L12 19V5L7.500 9.500zM15 9l1.200-1.200 2.300 2.300 2.300-2.300L22 9l-2.300 2.300L22 13.600l-1.200 1.200-2.300-2.300-2.300 2.300L15 13.600l2.300-2.300z', down: 'M6 9l6 6 6-6z',
+  bell: 'M12 3a6 6 0 0 0-6 6v4.500L4 17h16l-2-3.500V9a6 6 0 0 0-6-6zM10 18.500h4a2 2 0 0 1-4 0z', belloff: 'M4.400 3 3 4.400l3.300 3.300A6 6 0 0 0 6 9v4.500L4 17h11.600l4 4 1.400-1.400zM12 3a6 6 0 0 0-3.800 1.400L18 14.200V9a6 6 0 0 0-6-6zM10 18.500h4a2 2 0 0 1-4 0z', pick: 'M4 5h2v2H4zM8 5h12v2H8zM4 11h2v2H4zM8 11h12v2H8zM4 17h2v2H4zM8 17h12v2H8z',
   lock: 'M7 10V7a5 5 0 0 1 10 0v3h1v10H6V10zm2 0h6V7a3 3 0 0 0-6 0z', x: 'M6 7.4 7.4 6 12 10.6 16.6 6 18 7.4 13.4 12l4.6 4.6-1.4 1.4-4.6-4.6L7.4 18 6 16.6l4.6-4.6z',
 };
 export const Icon = ({ n }: { n: string }) => <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden><path fill="currentColor" d={PATHS[n]} /></svg>;

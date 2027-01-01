@@ -1,4 +1,5 @@
 import { isDialogue, sentences } from './fit';
+import { isSound } from './sound';
 import { Cue, DstCue, newId } from './types';
 
 /**
@@ -6,7 +7,8 @@ import { Cue, DstCue, newId } from './types';
  * lines: các dòng gửi đi dịch. take: nhận kết quả theo thứ tự, trả về các câu dịch vừa đủ mảnh.
  */
 export function planTranslation(src: Cue[], targets: Cue[]) {
-  const want = new Set(targets.map((c) => c.id));
+  // Dòng chỉ có tiếng động không gửi đi: không có gì để dịch mà vẫn tốn lượt
+  const want = new Set(targets.filter((c) => !isSound(c.text)).map((c) => c.id));
   const units = sentences(src).filter((u) => u.some((c) => want.has(c.id)));
   const jobs = units.flatMap((u, i) => {
     const flat = u.map((c) => c.text.replace(/\s+/g, ' ').trim()).join(' ');
@@ -80,7 +82,7 @@ export function untranslated(src: Cue[], dst: DstCue[], to = ''): Cue[] {
     if (to && !g.some((d) => d.mine) && stillForeign(ids.map((id) => byId.get(id)?.text ?? '').join(' '), g.map((d) => d.text).join(' '), to)) continue;
     ids.forEach((id) => has.add(id));
   }
-  return src.filter((c) => !has.has(c.id));
+  return src.filter((c) => !has.has(c.id) && !isSound(c.text));
 }
 /** Câu gốc mà bản dịch còn nợ lượt trau chuốt. Câu người dùng đã tự sửa thì không tính. */
 export function roughCues(src: Cue[], dst: DstCue[]): Cue[] {
