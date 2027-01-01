@@ -1,11 +1,14 @@
 import { getLang, tx } from '../core/i18n';
 import { BatchDialog } from './BatchDialog';
+import { FlowBar, FlowDialog } from './FlowDialog';
+import { useFlow } from './flow';
+import { chimeOn, setChime } from './chime';
 import { useBatch } from './batch';
 import { CastDialog, openCast } from './CastDialog';
 import { resumeAgent } from './agent';
 import { loadSeries, useCast } from './cast';
-import { useEffect, useRef } from 'react';
-import { clock, dismiss, edit, get, offerRecovery, openProject, openSource, openTranslation, openVideo, patchCue, projectName, redo, removeCue, saveProject, set, Tab, undo, useApp } from './store';
+import { useEffect, useRef, useState } from 'react';
+import { clock, dismiss, edit, get, offerRecovery, openProject, openSource, openTranslation, openVideo, patchCue, projectName, redo, removeCue, removeCues, saveProject, set, Tab, undo, useApp } from './store';
 import { splitDst } from '../core/fit';
 import { Icon, Menu } from './bits';
 import { call } from './native';
@@ -70,9 +73,9 @@ function keys(e: KeyboardEvent) {
     arrowleft: () => clock.seek(clock.t - (e.shiftKey ? 5000 : 1000)), arrowright: () => clock.seek(clock.t + (e.shiftKey ? 5000 : 1000)),
     '[': () => { if (cue && clock.t < cue.end - 50) patchCue(sel!.track, cue.id, { start: Math.round(clock.t) }); },
     ']': () => { if (cue && clock.t > cue.start + 50) patchCue(sel!.track, cue.id, { end: Math.round(clock.t) }); },
-    f: () => clock.fullscreen(), t: () => { if (s.video) set({ wide: !s.wide }); }, escape: () => { if (s.wide) set({ wide: false }); },
+    f: () => clock.fullscreen(), t: () => { if (s.video) set({ wide: !s.wide }); }, escape: () => { if (s.picked) set({ picked: null }); else if (s.wide) set({ wide: false }); },
     s: () => { if (cue && sel!.track === 'dst') edit({ dst: splitDst(s.dst, cue.id) }); },
-    delete: () => { if (cue) removeCue(sel!.track, cue.id); },
+    delete: () => { if (s.picked?.size) removeCues(s.picked); else if (cue) removeCue(sel!.track, cue.id); },
   };
   for (const [key, d] of [['arrowup', -1], ['arrowdown', 1]] as const)
     act[key] = () => { const l = sel?.track === 'dst' || !s.src.length ? s.dst : s.src, i = l.findIndex((c) => c.id === sel?.id), n = l[Math.max(0, i + d)]; if (n) { set({ sel: { track: l === s.dst ? 'dst' : 'src', id: n.id } }); clock.seek(n.start + 1); } };
@@ -80,6 +83,7 @@ function keys(e: KeyboardEvent) {
 }
 
 export function App() {
+  const flow = useFlow((s) => s.open), [bell, setBell] = useState(chimeOn);
   const batch = useBatch((s) => s.open), cast = useCast((s) => s.open);
   const tab = useApp((s) => s.tab), toasts = useApp((s) => s.toasts), exporting = useApp((s) => s.exporting);
   const canUndo = useApp((s) => s.canUndo), canRedo = useApp((s) => s.canRedo), wide = useApp((s) => s.wide), video = useApp((s) => s.video), dirty = useApp((s) => s.dirty);
@@ -102,15 +106,18 @@ export function App() {
           [tx('Bản dịch'), tx('Phụ đề đã dịch sẵn, hoặc file chữ mỗi dòng một câu'), () => openTranslation()],
           null,
           [tx('Dự án đã lưu'), tx('File .phude (Ctrl + O)'), () => openProject()],
-          [tx('Cả thư mục'), tx('Nghe, dịch và lưu phụ đề lần lượt cho mọi video'), () => useBatch.setState({ open: true })],
+          [tx('Nhiều tập'), tx('Từng bước cho cả loạt, dừng lại để bạn duyệt rồi mới xuất video'), () => useFlow.setState({ open: true })],
+          [tx('Cả thư mục'), tx('Nghe, dịch và lưu phụ đề lần lượt cho mọi video, không dừng'), () => useBatch.setState({ open: true })],
         ]} />
         <button onClick={() => saveProject()} title="Ctrl + S">{tx('Lưu dự án')}</button>
         <button title={tx('Nhân vật và cách xưng hô, dùng chung cho mọi tập')} onClick={() => openCast()}>{tx('Nhân vật')}</button>
         <button className="icon" title={tx('Hoàn tác (Ctrl + Z)')} disabled={!canUndo} onClick={undo}><Icon n="undo" /></button>
         <button className="icon" title={tx('Làm lại (Ctrl + Y)')} disabled={!canRedo} onClick={redo}><Icon n="redo" /></button>
         <span className="name">{projectName()}{dirty ? tx(' (chưa lưu)') : ''}</span>
+        <button className="icon" aria-pressed={bell} aria-label={tx('Chuông báo')} title={bell ? tx('Chuông báo khi xong việc: đang bật') : tx('Chuông báo khi xong việc: đang tắt')} onClick={() => { setChime(!bell); setBell(!bell); }}><Icon n={bell ? 'bell' : 'belloff'} /></button>
         <button className="primary" disabled={!video} title="Ctrl + E" onClick={() => set({ exporting: true })}>{tx('Xuất video')}</button>
       </header>
+      <FlowBar />
       <JobStrip />
       <main className={wide ? 'wide' : ''}>
         <CueList />
@@ -125,6 +132,7 @@ export function App() {
         <div key={t.id} className={`toast ${t.kind}`}><span>{t.text}</span>{t.action && <button className="link" onClick={() => { dismiss(t.id); t.action!.run(); }}>{t.action.label}</button>}<button className="icon" aria-label={tx('Đóng')} onClick={() => dismiss(t.id)}><Icon n="x" /></button></div>))}</div>
       {exporting && video && <ExportDialog />}
       {batch && <BatchDialog />}
+      {flow && <FlowDialog />}
       {cast && <CastDialog />}
       <Ask />
     </div>

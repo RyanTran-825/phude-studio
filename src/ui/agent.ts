@@ -7,8 +7,9 @@ import { formatTime } from '../core/srt';
 import { current, learn, putSeries, seriesById, shrink, startSeries, useThis } from './cast';
 import { edit, endGesture, finish, get, set, toast } from './store';
 import { call, on } from './native';
-import { keep, pref } from './Panels';
-import { placer, prefs } from './translate';
+import { agentAdvance, useFlow } from './flow';
+import { keep, pref } from './prefs';
+import { keepSounds, placer, prefs } from './translate';
 
 export interface AgentApp { id: string; name: string; found: boolean; state: 'no' | 'yes' | 'old' }
 interface State { on: boolean; apps: AgentApp[]; /** App AI vừa gọi tới, và lúc nào */ who: string; at: number; /** Số câu đã nhận trong lượt này */ got: number; doing: string; phase: 'translate' | 'polish'; /** Đang chờ dán câu trả lời từ khung chat */ chat: { job: Job; lines: number[] } | null; /** Câu người dùng bảo dịch lại */ want: Set<string> }
@@ -56,12 +57,16 @@ function save(j: Job, given: unknown, force?: boolean, web = false): { n: number
   return { n: ok.length, passed, notes };
 }
 const done = (by: string) => {
+  if (useFlow.getState().agent) return; // làm nhiều tập: app tự lưu rồi mở tập kế, báo một lần khi xong cả loạt
   const s = get(), c = count(view());
   if (c.missing || !c.total || (prefs().polish && todo(jobNow(), view(), 'rough').length)) return;
-  learn();
+  learn(); keepSounds();
   finish('translate', true, tx`${by} đã dịch đủ ${c.total} câu. Lướt lại một lượt rồi lưu dự án.`);
   if (s.tab !== 'translate') toast(tx`${by} đã dịch đủ ${c.total} câu. Lướt lại một lượt rồi lưu dự án.`);
 };
+
+/** Hết câu ở tập này mà còn tập khác trong loạt thì chuyển sang tập đó. */
+const onward = async (text: string) => (text.startsWith('ALL DONE') ? (await agentAdvance()) ?? text : text);
 
 /** Ghi nhân vật, xưng hô, từ riêng, ghi nhớ. Phim chưa có bảng thì tạo bảng mới theo tên file. */
 function remember(a: any): string {
@@ -84,14 +89,14 @@ const TOOL: Record<string, (a: any, by: string) => Reply | Promise<Reply>> = {
     ].filter(Boolean).join('\n\n') };
   },
   phude_status: () => ({ text: report() }),
-  phude_next: (a) => ({ text: batch(a.mode, a.count, a.from) }),
-  phude_save: (a, by) => {
+  phude_next: async (a) => ({ text: await onward(batch(a.mode, a.count, a.from)) }),
+  phude_save: async (a, by) => {
     const j = jobs.find((x) => x.id === a.job);
     if (!j) return { error: true, text: 'This job code is no longer valid, probably because PhuDe Studio was restarted. Nothing was saved. Call phude_next for a new one; finished lines are kept.' };
     const r = save(j, a.lines, a.force === true), moved = !fits(j, get().src);
     put((s) => ({ got: s.got + r.n }));
     if (r.n || r.passed) done(by);
-    return { text: [`Saved ${r.n} lines.${r.passed ? ' The rest of the batch is accepted as it was.' : ''}`, ...r.notes, moved ? 'The original subtitles changed since this batch was sent, so line numbers are new.' : '', a.next === false ? report() : batch(a.mode, a.count)].filter(Boolean).join('\n\n') };
+    return { text: [`Saved ${r.n} lines.${r.passed ? ' The rest of the batch is accepted as it was.' : ''}`, ...r.notes, moved ? 'The original subtitles changed since this batch was sent, so line numbers are new.' : '', a.next === false ? report() : await onward(batch(a.mode, a.count))].filter(Boolean).join('\n\n') };
   },
   phude_read: (a) => {
     const j = jobNow(), from = Math.max(1, Math.floor(Number(a.from) || 1)), n = Math.min(300, Math.max(1, Math.floor(Number(a.count) || 200))), part = j.plan.lines.slice(from - 1, from - 1 + n);
