@@ -243,7 +243,7 @@ export const keep = (k: string, v: string) => { try { localStorage.setItem(k, v)
 const usePref = (k: string, d: string) => { const [v, s] = useState(() => pref(k, d)); return [v, (x: string) => { s(x); keep(k, x); }] as const; };
 
 /** Chọn bảng nhân vật của phim, ngay trong thẻ Dịch. */
-function CastBox({ agent }: { agent: boolean }) {
+function CastBox({ agent, hasKey }: { agent: boolean; hasKey: boolean }) {
   const s = useSeries(), all = useCast((x) => x.all), src = useApp((x) => x.src), dst = useApp((x) => x.dst), video = useApp((x) => x.video), busy = useApp((x) => x.busy.cast || x.busy.translate);
   const [media, setMedia] = usePref('castMedia', '1');
   const stale = useMemo(() => (s ? staleCues(s, src, dst) : []), [s, src, dst]), known = src.filter((c) => c.who).length, fresh = s?.rels.filter((r) => r.auto).length ?? 0;
@@ -257,7 +257,8 @@ function CastBox({ agent }: { agent: boolean }) {
         {agent ? <p className="hint">{tx('App AI đọc bảng này trước khi dịch và tự ghi thêm nhân vật, xưng hô, từ riêng nó tìm ra.')}</p> : <><Check label={tx('Cho AI xem hình và nghe tiếng để biết ai đang nói')} value={media === '1'} onChange={(v) => setMedia(v ? '1' : '0')} />
         <p className="hint">{media === '1' ? tx('App gửi bản video thu nhỏ kèm tiếng, ảnh và mẫu giọng nhân vật tới Gemini bằng key của bạn. Tốn thêm hạn mức, nhận diện đúng hơn nhiều.') : tx('Chỉ gửi lời thoại. AI đoán người nói theo nội dung nên hay nhầm hơn.')}{media === '1' && !video ? tx(' Chưa mở video nên lần này chỉ gửi lời thoại.') : ''}</p></>}
         <div className="editor-row"><button onClick={() => openCast()}>{tx('Mở bảng')}</button>
-          {!agent && <button disabled={!src.length || !!busy} onClick={() => recogniseOnly(known === src.length)}>{known && known === src.length ? tx('Nhận diện lại') : tx('Nhận diện nhân vật')}</button>}</div>
+          {(!agent || hasKey) && <button disabled={!src.length || !!busy} onClick={() => recogniseOnly(known === src.length)}>{known && known === src.length ? tx('Nhận diện lại') : agent ? tx('Nhờ Gemini nhận diện trước') : tx('Nhận diện nhân vật')}</button>}</div>
+        {agent && hasKey && known < src.length && <p className="hint">{tx('Gemini xem hình và nghe tiếng nên biết ai đang nói chắc hơn. Tốn ít lượt, rồi app AI của bạn dịch theo đó.')}</p>}
         {fresh > 0 && <p className="warn">{tx('Có xưng hô do AI thêm, bạn chưa xem lại.')}{' '}<button className="link" onClick={() => openCast()}>{tx('Xem')}</button></p>}
         {stale.length > 0 && <button disabled={!!busy} onClick={() => translateCues(stale)}>{tx`Dịch lại ${stale.length} câu dùng xưng hô cũ`}</button>}
         <JobCard job="cast" start={tx('Đang chuẩn bị')} />
@@ -307,7 +308,7 @@ export function TranslatePanel() {
             <p className="hint">{tx('Lấy key miễn phí tại aistudio.google.com. Key được mã hóa và chỉ lưu trên máy này.')}</p></>}
           <Seg label={tx('Văn phong')} value={tone} onChange={setTone} options={[['close', tx('Sát nghĩa')], ['natural', tx('Tự nhiên')], ['fun', tx('Hài, lầy')]]} />
         </>}
-        {engine === 'agent' ? <AgentBox missing={missing.length} /> : <div className="editor-row">
+        {engine === 'agent' ? <AgentBox missing={missing.length} rough={polish === '1' ? roughCues(src, dst).length : 0} /> : <div className="editor-row">
           <button className="primary big" disabled={!src.length || !!busy} onClick={() => again()}>{tx`Dịch ${src.length || ''} câu`}</button>
           {missing.length > 0 && missing.length < src.length && <button disabled={!!busy} onClick={() => run(missing)}>{tx`Dịch câu còn thiếu (${missing.length})`}</button>}
           {owe && <button disabled={!!busy} title={tx`Chỉ gửi những câu mới là bản nháp, tốn khoảng ${owe.turns} lượt`} onClick={polishRest}>{tx`Trau chuốt ${owe.n} câu còn nợ`}</button>}
@@ -315,8 +316,11 @@ export function TranslatePanel() {
         {!src.length && <p className="hint">{tx('Cần có phụ đề gốc trước: mở file, hoặc tạo từ âm thanh ở trên.')}</p>}
         {turns && !busy && <p className="hint">{tx`Cả tập tốn khoảng ${turns.tr + turns.who} lượt gọi Gemini${turns.who > 0 && tx` (${turns.who} lượt nhận diện người nói, ${turns.tr} lượt dịch)`}.`}</p>}
         <JobCard job="translate" start={tx('Đang gửi câu đầu tiên đi dịch')} />
-        {engine !== 'google' && <CastBox agent={engine === 'agent'} />}
-        {engine === 'agent' && <Fold id="dich-them-app" title={tx('Tùy chọn thêm')}>{region}{wish}</Fold>}
+        {engine !== 'google' && <CastBox agent={engine === 'agent'} hasKey={hasKey} />}
+        {engine === 'agent' && <Fold id="dich-them-app" title={tx('Tùy chọn thêm')} note={polish === '1' ? tx('tự trau chuốt') : tx('dịch một lượt')}>
+          <Seg label={tx('Cách dịch')} value={polish} onChange={setPolish} options={[['1', tx('Kỹ nhất')], ['0', tx('Tiết kiệm lượt')]]} />
+          <p className="hint">{polish === '1' ? tx('Dịch xong, AI tự rà lại cả bản và sửa câu chưa hay, không cần nhắn thêm.') : tx('Chỉ dịch một lượt. Muốn trau chuốt thì bấm nút sau khi dịch xong.')}</p>
+          {region}{wish}</Fold>}
         {engine === 'gemini' && <Fold id="dich-them" title={tx('Tùy chọn thêm')} note={`${model}, ${polish === '1' ? tx('kỹ nhất') : tx('tiết kiệm lượt')}`}>
           <Seg label={tx('Cách dịch')} value={polish} onChange={setPolish} options={[['1', tx('Kỹ nhất')], ['0', tx('Tiết kiệm lượt')]]} />
           <p className="hint">{polish === '1' ? tx('Dịch xong gửi bản nháp đi biên tập thêm một lượt, như có người thứ hai đọc lại.') : tx('AI vừa nháp vừa tự sửa trong một lượt. Tốn một nửa số lượt, câu có thể kém mượt hơn.')}</p>
