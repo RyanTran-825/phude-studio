@@ -8,6 +8,7 @@ import { alignTranslation, Incoming } from '../core/align';
 import { clipKey, dubUnits } from '../core/dub';
 import { byName, energyOf, PartFile, placeParts } from '../core/parts';
 import { locate } from '../core/sync';
+import { chime } from './chime';
 
 /** Đồng hồ phát nằm ngoài React để không vẽ lại cả giao diện 60 lần mỗi giây. */
 export const clock = {
@@ -30,6 +31,8 @@ interface State extends Project {
   peaks: Uint8Array | null;
   energy: Float32Array | null;
   sel: { track: Track; id: string } | null;
+  /** Những dòng đang được đánh dấu để xóa cùng lúc; null là không ở chế độ chọn nhiều */
+  picked: Set<string> | null;
   tab: Tab;
   /** Phóng to khung video: tạm ẩn danh sách và bảng chỉnh */
   wide: boolean;
@@ -44,7 +47,7 @@ interface State extends Project {
 }
 
 export const useApp = create<State>(() => ({
-  ...emptyProject(), file: null, video: null, playSrc: null, peaks: null, energy: null, sel: null, tab: 'cue', wide: false,
+  ...emptyProject(), file: null, video: null, playSrc: null, peaks: null, energy: null, sel: null, picked: null, tab: 'cue', wide: false,
   clips: {}, busy: {}, done: {}, toasts: [], ask: null, exporting: false, dirty: false, canUndo: false, canRedo: false,
 }));
 export const get = useApp.getState;
@@ -91,11 +94,13 @@ export const setBusy = (job: string, b: Omit<Busy, 'job'> | null) => set((s) => 
   if (b) busy[job] = { job, ...b, since: b.since ?? s.busy[job]?.since ?? Date.now() }; else delete busy[job];
   return { busy };
 });
+const RINGS = ['asr', 'translate', 'cast', 'tts', 'export', 'batch', 'flow'];
 /** Ghi lại kết quả trên thẻ và báo của Windows nếu người dùng đang ở cửa sổ khác. */
 export function finish(job: string, ok: boolean, text: string) {
   text = tr(text);
   set((s) => ({ done: { ...s.done, [job]: { ok, text, at: Date.now() } } }));
-  if (!document.hasFocus()) try { new Notification('PhuDe Studio', { body: text }); } catch { /* máy chặn thông báo */ }
+  if (RINGS.includes(job)) chime(!ok ? 'bad' : job === 'cast' ? 'check' : 'done');
+  if (!document.hasFocus()) try { call('flash').catch(() => {}); new Notification('PhuDe Studio', { body: text }); } catch { /* máy chặn thông báo */ }
 }
 /** Bọc một việc: hiện tiến độ, báo lỗi, im lặng khi người dùng tự hủy. */
 export async function task<T>(job: string, label: string, fn: () => Promise<T>): Promise<T | undefined> {
@@ -115,8 +120,8 @@ const BUSY: Record<string, string> = { asr: tx('nghe phụ đề'), translate: t
 /** Đang có việc chạy cho video hiện tại thì chưa đổi sang video khác, kẻo kết quả rơi nhầm chỗ. */
 export const occupied = (then = tx('mở video khác')) => { const k = Object.keys(BUSY).find((j) => get().busy[j]); if (k) toast(tx`Đang ${BUSY[k]} cho video này. Chờ xong hoặc bấm Dừng rồi hãy ${then}.`, 'error'); return !!k; };
 /** Phiên mới: bỏ phụ đề, bản dịch, tên file dự án của video cũ; giữ kiểu chữ và các cài đặt quen dùng. */
-function freshSession() {
-  set({ src: [], dst: [], parts: [], series: null, brief: undefined, file: null, sel: null, clips: {}, done: {}, dirty: false, tab: 'cue', style: { ...get().style, show: 'dst' } });
+export function freshSession() {
+  set({ picked: null, src: [], dst: [], parts: [], series: null, brief: undefined, file: null, sel: null, clips: {}, done: {}, dirty: false, tab: 'cue', style: { ...get().style, show: 'dst' } });
   resetHistory();
   clearTimeout(saveTimer); call('autosave', null).catch(() => {});
 }
@@ -333,6 +338,19 @@ export function removeCue(track: Track, id: string) {
   else edit({ src: s.src.filter((c) => c.id !== id), dst: s.dst.map((d) => (d.srcIds.includes(id) ? { ...d, srcIds: d.srcIds.filter((x) => x !== id) } : d)) });
   set({ sel: null });
 }
+/** Xóa nhiều dòng một lần. Xóa câu gốc thì bản dịch của nó đi theo. */
+export function removeCues(ids: Set<string>) {
+  const s = get(), gone = new Set(s.src.filter((c) => ids.has(c.id)).map((c) => c.id));
+  const src = s.src.filter((c) => !gone.has(c.id)), dst = s.dst.flatMap((d) => {
+    if (ids.has(d.id)) return [];
+    const left = d.srcIds.filter((x) => !gone.has(x));
+    return left.length === d.srcIds.length ? [d] : left.length ? [{ ...d, srcIds: left }] : [];
+  });
+  const n = s.src.length - src.length + s.dst.length - dst.length;
+  if (!n) return;
+  edit({ src, dst }); set({ sel: null, picked: null });
+  toast(tx`Đã xóa ${n} dòng.`, 'info', { label: tx('Hoàn tác'), run: undo });
+}
 export const familyOf = (s: Pick<State, 'src' | 'dst' | 'sel'>) => {
   if (!s.sel) return { src: [] as Cue[], dst: [] as DstCue[] };
   if (s.sel.track === 'src') return { src: s.src.filter((c) => c.id === s.sel!.id), dst: s.dst.filter((d) => d.srcIds.includes(s.sel!.id)) };
@@ -363,7 +381,7 @@ async function load(text: string, file: string | null) {
   try { p = JSON.parse(text); if (!Array.isArray(p.src) || !Array.isArray(p.dst)) throw 0; } catch { throw new Error(tx('File dự án bị hỏng hoặc không đúng định dạng.')); }
   const d = defaultStyle();
   set({
-    src: p.src, dst: p.dst, videoPath: null, video: null, playSrc: null, peaks: null, energy: null, sel: null, clips: {}, done: {},
+    src: p.src, dst: p.dst, videoPath: null, video: null, playSrc: null, peaks: null, energy: null, sel: null, picked: null, clips: {}, done: {},
     style: { ...d, ...p.style, dst: { ...d.dst, ...p.style?.dst }, src: { ...d.src, ...p.style?.src } },
     dub: { ...defaultDub(), ...p.dub }, fit: { ...defaultFit(), ...p.fit }, parts: p.parts ?? [], series: p.series ?? null, brief: p.brief, file,
   });
@@ -374,6 +392,8 @@ async function load(text: string, file: string | null) {
   const clips = await call<DubClip[]>('cachedClips', items);
   set({ clips: Object.fromEntries(clips.map((c) => [c.key, c])) });
 }
+/** Đóng hẳn dự án đang mở để việc chạy nền được sửa file của nó. */
+export function closeProject() { freshSession(); set({ video: null, videoPath: null, playSrc: null, peaks: null, energy: null, dirty: false }); }
 export async function openProject(path?: string | null) {
   if (occupied()) return;
   const f = path ?? (await call<string | null>('pick', 'project'));
